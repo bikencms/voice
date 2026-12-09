@@ -7,6 +7,7 @@
   <title>CineVoice TV — Phim hay, nghe thật đã</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="netflix.css" />
+  <link rel="stylesheet" href="studio.css" />
 </head>
 <body>
   <header class="topbar">
@@ -42,6 +43,37 @@
       <div class="scroll-hint">Khám phá <span>↓</span></div>
     </section>
 
+    <section class="content-section studio-section" id="studio" aria-labelledby="studioTitle">
+      <div class="section-heading">
+        <div><span class="kicker">VIDEO ĐƯỢC CẤP PHÉP</span><h2 id="studioTitle">Studio thuyết minh AI</h2></div>
+        <span class="remote-tip">MP4 · WebM · HLS · SRT · VTT</span>
+      </div>
+      <div class="studio-panel">
+        <div class="studio-copy">
+          <span class="studio-icon">AI</span>
+          <h3>Biến phụ đề thành giọng Việt</h3>
+          <p>Nhập liên kết trực tiếp tới video và phụ đề của bạn. Giọng đọc sẽ chạy theo timestamp ngay trên Smart TV.</p>
+          <ul><li>Không tải video lên máy chủ CineVoice</li><li>Không hỗ trợ DRM hoặc URL trang phim</li><li>Phụ đề được xử lý ngay trên thiết bị</li></ul>
+        </div>
+        <form class="studio-form" id="studioForm">
+          <label>URL video trực tiếp
+            <input class="focusable" id="videoUrl" type="url" inputmode="url" placeholder="https://example.com/video.mp4" autocomplete="off" />
+          </label>
+          <label>URL phụ đề
+            <input class="focusable" id="subtitleUrl" type="url" inputmode="url" placeholder="https://example.com/vietsub.vtt" autocomplete="off" />
+          </label>
+          <label class="file-field focusable" for="subtitleFile"><span>Hoặc chọn file phụ đề</span><strong id="fileName">SRT / VTT</strong></label>
+          <input id="subtitleFile" type="file" accept=".srt,.vtt,text/plain,text/vtt" />
+          <label class="rights-check"><input class="focusable" id="rightsConfirm" type="checkbox" /><span>Tôi xác nhận có quyền sử dụng video và phụ đề này.</span></label>
+          <div class="studio-actions">
+            <button class="primary focusable" id="loadStudio" type="submit">▶&nbsp;&nbsp; Phát & thuyết minh</button>
+            <button class="secondary focusable" id="demoStudio" type="button">Xem bản mẫu</button>
+          </div>
+          <p class="studio-status" id="studioStatus" role="status">URL phải trỏ trực tiếp tới tệp video. Máy chủ nguồn cần cho phép CORS.</p>
+        </form>
+      </div>
+    </section>
+
     <section class="content-section" id="movies">
       <div class="section-heading"><div><span class="kicker">MỞ BẰNG ỨNG DỤNG CHÍNH THỨC</span><h2>Xem trên Netflix</h2></div><span class="remote-tip">Dùng ◀ ▶ và nhấn OK</span></div>
       <div class="movie-row" role="list">
@@ -59,6 +91,20 @@
     </section>
     <p class="legal-note">CineVoice là trình khởi chạy độc lập, không liên kết hoặc được Netflix tài trợ. Nội dung, ngôn ngữ và khả năng phát phụ thuộc tài khoản, khu vực và thiết bị Netflix của bạn.</p>
   </main>
+
+  <div class="player studio-player" id="studioPlayer" aria-hidden="true">
+    <video id="studioVideo" playsinline controls preload="metadata"></video>
+    <div class="player-shade"></div>
+    <div class="player-top"><button class="back-btn focusable" id="closeStudio" aria-label="Đóng trình phát">←</button><div><small>STUDIO THUYẾT MINH</small><h2>Video của bạn</h2></div><span class="demo-label" id="cueCount">0 CÂU</span></div>
+    <div class="caption" id="studioCaption">Phụ đề tiếng Việt sẽ xuất hiện tại đây.</div>
+    <div class="studio-player-tools">
+      <button class="voice-toggle focusable active" id="studioVoice"><span class="voice-dot"></span><span><b>AI thuyết minh</b><small>Giọng Việt trên thiết bị</small></span><i>✓</i></button>
+      <button class="round-btn focusable" id="delayDown" aria-label="Giảm độ trễ phụ đề">−0.5s</button>
+      <span class="delay-value" id="delayValue">Trễ 0.0s</span>
+      <button class="round-btn focusable" id="delayUp" aria-label="Tăng độ trễ phụ đề">+0.5s</button>
+      <button class="round-btn focusable" id="studioFullscreen" aria-label="Toàn màn hình">⛶</button>
+    </div>
+  </div>
 
   <div class="toast" id="toast" role="status"></div>
   <script src="app.js"></script>
