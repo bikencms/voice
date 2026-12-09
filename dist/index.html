@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#07090d" />
+  <title>CineVoice TV — Phim hay, nghe thật đã</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand focusable" href="#home" aria-label="CineVoice TV, trang chủ">
+      <span class="brand-mark">CV</span><span>CineVoice</span><em>TV</em>
+    </a>
+    <nav aria-label="Điều hướng chính">
+      <a class="nav-link focusable active" href="#home">Trang chủ</a>
+      <a class="nav-link focusable" href="#movies">Phim lẻ</a>
+      <a class="nav-link focusable" href="#series">Phim bộ</a>
+      <button class="icon-btn focusable" id="searchButton" aria-label="Tìm kiếm">⌕</button>
+    </nav>
+    <div class="clock" id="clock">20:30</div>
+  </header>
+
+  <main id="home">
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="aurora one"></div><div class="aurora two"></div>
+      <div class="hero-content">
+        <div class="eyebrow"><span></span> CINEVOICE ORIGINAL</div>
+        <h1 id="heroTitle">Hành trình<br><strong>xanh</strong></h1>
+        <p class="meta"><b>T16</b><span>2026</span><span>1 giờ 34 phút</span><span>4K</span></p>
+        <p class="synopsis">Một chuyến đi vượt khỏi bản đồ, nơi thiên nhiên dẫn lối và mỗi âm thanh đều kể một câu chuyện.</p>
+        <div class="hero-actions">
+          <button class="primary focusable play-trigger" data-title="Hành trình xanh">▶&nbsp;&nbsp; Xem ngay</button>
+          <button class="secondary focusable" id="detailButton">＋&nbsp;&nbsp; Thông tin</button>
+        </div>
+      </div>
+      <aside class="narration-card" aria-label="Tính năng thuyết minh AI">
+        <div class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div><b>AI thuyết minh</b><span>Tiếng Việt · Giọng tự nhiên</span></div>
+      </aside>
+      <div class="scroll-hint">Khám phá <span>↓</span></div>
+    </section>
+
+    <section class="content-section" id="movies">
+      <div class="section-heading"><div><span class="kicker">TUYỂN CHỌN CHO BẠN</span><h2>Đang thịnh hành</h2></div><span class="remote-tip">Dùng ◀ ▶ để khám phá</span></div>
+      <div class="movie-row" role="list">
+        <button class="movie-card focusable play-trigger c1" data-title="Dải ngân hà cuối cùng" role="listitem"><span class="quality">4K</span><span class="art">✦</span><span class="card-copy"><b>Dải ngân hà cuối cùng</b><small>Viễn tưởng · 2026</small></span></button>
+        <button class="movie-card focusable play-trigger c2" data-title="Phía sau màn mưa" role="listitem"><span class="quality">AI VOICE</span><span class="art">◐</span><span class="card-copy"><b>Phía sau màn mưa</b><small>Tâm lý · 2025</small></span></button>
+        <button class="movie-card focusable play-trigger c3" data-title="Mật mã Sài Gòn" role="listitem"><span class="quality">4K</span><span class="art">⌁</span><span class="card-copy"><b>Mật mã Sài Gòn</b><small>Hành động · 2026</small></span></button>
+        <button class="movie-card focusable play-trigger c4" data-title="Hồ sơ số 9" role="listitem"><span class="quality">AI VOICE</span><span class="art">09</span><span class="card-copy"><b>Hồ sơ số 9</b><small>Bí ẩn · 2025</small></span></button>
+        <button class="movie-card focusable play-trigger c5" data-title="Mùa hè bất tận" role="listitem"><span class="quality">HD</span><span class="art">☼</span><span class="card-copy"><b>Mùa hè bất tận</b><small>Gia đình · 2024</small></span></button>
+      </div>
+    </section>
+
+    <section class="content-section feature-strip" id="series">
+      <div><span class="kicker">XEM THEO CÁCH CỦA BẠN</span><h2>Một nút bấm.<br><strong>Cả thế giới phim.</strong></h2></div>
+      <div class="features"><div><b>◉</b><span><strong>Thuyết minh tức thì</strong><small>Giọng Việt đồng bộ theo cảnh</small></span></div><div><b>▣</b><span><strong>Tối ưu Smart TV</strong><small>Điều khiển trọn vẹn bằng remote</small></span></div><div><b>4K</b><span><strong>Chất lượng sắc nét</strong><small>Tự thích ứng với đường truyền</small></span></div></div>
+    </section>
+  </main>
+
+  <div class="player" id="player" aria-hidden="true">
+    <video id="video" playsinline preload="metadata" crossorigin="anonymous" src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"></video>
+    <div class="player-shade"></div>
+    <div class="player-top"><button class="back-btn focusable" id="closePlayer">←</button><div><small>ĐANG XEM</small><h2 id="playerTitle">Hành trình xanh</h2></div><span class="demo-label">VIDEO MẪU</span></div>
+    <div class="caption" id="caption">Giữa thung lũng xanh, một hành trình mới bắt đầu.</div>
+    <div class="player-controls">
+      <div class="progress"><span id="progressBar"></span></div>
+      <div class="control-row">
+        <button class="round-btn focusable" id="rewind" aria-label="Lùi 10 giây">−10</button>
+        <button class="play-main focusable" id="playPause" aria-label="Phát hoặc tạm dừng">▶</button>
+        <button class="round-btn focusable" id="forward" aria-label="Tiến 10 giây">+10</button>
+        <button class="voice-toggle focusable active" id="voiceToggle"><span class="voice-dot"></span><span><b>AI thuyết minh</b><small>Tiếng Việt</small></span><i>✓</i></button>
+        <button class="round-btn focusable" id="fullscreen" aria-label="Toàn màn hình">⛶</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
