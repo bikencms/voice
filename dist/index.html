@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#07090d" />
   <title>CineVoice TV — Phim hay, nghe thật đã</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="netflix.css" />
 </head>
 <body>
   <header class="topbar">
@@ -25,55 +26,39 @@
     <section class="hero" aria-labelledby="heroTitle">
       <div class="aurora one"></div><div class="aurora two"></div>
       <div class="hero-content">
-        <div class="eyebrow"><span></span> CINEVOICE ORIGINAL</div>
-        <h1 id="heroTitle">Hành trình<br><strong>xanh</strong></h1>
-        <p class="meta"><b>T16</b><span>2026</span><span>1 giờ 34 phút</span><span>4K</span></p>
-        <p class="synopsis">Một chuyến đi vượt khỏi bản đồ, nơi thiên nhiên dẫn lối và mỗi âm thanh đều kể một câu chuyện.</p>
+        <div class="eyebrow"><span></span> XEM TRÊN NETFLIX</div>
+        <h1 id="heroTitle">Stranger<br><strong>Things</strong></h1>
+        <p class="meta"><b>T16</b><span>Series</span><span>5 mùa</span><span>Netflix</span></p>
+        <p class="synopsis">Chọn phim trên CineVoice, sau đó tiếp tục xem an toàn trong ứng dụng Netflix chính thức trên Android TV.</p>
         <div class="hero-actions">
-          <button class="primary focusable play-trigger" data-title="Hành trình xanh">▶&nbsp;&nbsp; Xem ngay</button>
-          <button class="secondary focusable" id="detailButton">＋&nbsp;&nbsp; Thông tin</button>
+          <button class="primary netflix focusable netflix-trigger" data-netflix-id="80057281">N&nbsp;&nbsp; Mở Netflix</button>
+          <button class="secondary focusable" id="detailButton">ⓘ&nbsp;&nbsp; Cách sử dụng</button>
         </div>
       </div>
-      <aside class="narration-card" aria-label="Tính năng thuyết minh AI">
+      <aside class="narration-card" aria-label="Phụ đề và âm thanh Netflix">
         <div class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <div><b>AI thuyết minh</b><span>Tiếng Việt · Giọng tự nhiên</span></div>
+        <div><b>Âm thanh & phụ đề</b><span>Chọn Tiếng Việt trong Netflix</span></div>
       </aside>
       <div class="scroll-hint">Khám phá <span>↓</span></div>
     </section>
 
     <section class="content-section" id="movies">
-      <div class="section-heading"><div><span class="kicker">TUYỂN CHỌN CHO BẠN</span><h2>Đang thịnh hành</h2></div><span class="remote-tip">Dùng ◀ ▶ để khám phá</span></div>
+      <div class="section-heading"><div><span class="kicker">MỞ BẰNG ỨNG DỤNG CHÍNH THỨC</span><h2>Xem trên Netflix</h2></div><span class="remote-tip">Dùng ◀ ▶ và nhấn OK</span></div>
       <div class="movie-row" role="list">
-        <button class="movie-card focusable play-trigger c1" data-title="Dải ngân hà cuối cùng" role="listitem"><span class="quality">4K</span><span class="art">✦</span><span class="card-copy"><b>Dải ngân hà cuối cùng</b><small>Viễn tưởng · 2026</small></span></button>
-        <button class="movie-card focusable play-trigger c2" data-title="Phía sau màn mưa" role="listitem"><span class="quality">AI VOICE</span><span class="art">◐</span><span class="card-copy"><b>Phía sau màn mưa</b><small>Tâm lý · 2025</small></span></button>
-        <button class="movie-card focusable play-trigger c3" data-title="Mật mã Sài Gòn" role="listitem"><span class="quality">4K</span><span class="art">⌁</span><span class="card-copy"><b>Mật mã Sài Gòn</b><small>Hành động · 2026</small></span></button>
-        <button class="movie-card focusable play-trigger c4" data-title="Hồ sơ số 9" role="listitem"><span class="quality">AI VOICE</span><span class="art">09</span><span class="card-copy"><b>Hồ sơ số 9</b><small>Bí ẩn · 2025</small></span></button>
-        <button class="movie-card focusable play-trigger c5" data-title="Mùa hè bất tận" role="listitem"><span class="quality">HD</span><span class="art">☼</span><span class="card-copy"><b>Mùa hè bất tận</b><small>Gia đình · 2024</small></span></button>
+        <button class="movie-card focusable netflix-trigger c1" data-netflix-id="80057281" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">ST</span><span class="card-copy"><b>Stranger Things</b><small>Khoa học viễn tưởng</small></span></button>
+        <button class="movie-card focusable netflix-trigger c2" data-netflix-id="81231974" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">W</span><span class="card-copy"><b>Wednesday</b><small>Bí ẩn · Hài đen</small></span></button>
+        <button class="movie-card focusable netflix-trigger c3" data-netflix-id="81040344" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">456</span><span class="card-copy"><b>Squid Game</b><small>Chính kịch · Sinh tồn</small></span></button>
+        <button class="movie-card focusable netflix-trigger c4" data-netflix-id="80217863" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">☠</span><span class="card-copy"><b>ONE PIECE</b><small>Phiêu lưu · Hành động</small></span></button>
+        <button class="movie-card focusable netflix-trigger c5" data-netflix-id="80189685" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">W</span><span class="card-copy"><b>The Witcher</b><small>Kỳ ảo · Hành động</small></span></button>
       </div>
     </section>
 
     <section class="content-section feature-strip" id="series">
-      <div><span class="kicker">XEM THEO CÁCH CỦA BẠN</span><h2>Một nút bấm.<br><strong>Cả thế giới phim.</strong></h2></div>
-      <div class="features"><div><b>◉</b><span><strong>Thuyết minh tức thì</strong><small>Giọng Việt đồng bộ theo cảnh</small></span></div><div><b>▣</b><span><strong>Tối ưu Smart TV</strong><small>Điều khiển trọn vẹn bằng remote</small></span></div><div><b>4K</b><span><strong>Chất lượng sắc nét</strong><small>Tự thích ứng với đường truyền</small></span></div></div>
+      <div><span class="kicker">CHUYỂN TIẾP AN TOÀN</span><h2>Một nút bấm.<br><strong>Mở đúng ứng dụng.</strong></h2></div>
+      <div class="features"><div><b>N</b><span><strong>Netflix chính thức</strong><small>Không sao chép hoặc nhúng video</small></span></div><div><b>▣</b><span><strong>Tối ưu Smart TV</strong><small>Điều khiển trọn vẹn bằng remote</small></span></div><div><b>文</b><span><strong>Tiếng Việt</strong><small>Chọn trong mục Âm thanh & Phụ đề</small></span></div></div>
     </section>
+    <p class="legal-note">CineVoice là trình khởi chạy độc lập, không liên kết hoặc được Netflix tài trợ. Nội dung, ngôn ngữ và khả năng phát phụ thuộc tài khoản, khu vực và thiết bị Netflix của bạn.</p>
   </main>
-
-  <div class="player" id="player" aria-hidden="true">
-    <video id="video" playsinline preload="metadata" crossorigin="anonymous" src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"></video>
-    <div class="player-shade"></div>
-    <div class="player-top"><button class="back-btn focusable" id="closePlayer">←</button><div><small>ĐANG XEM</small><h2 id="playerTitle">Hành trình xanh</h2></div><span class="demo-label">VIDEO MẪU</span></div>
-    <div class="caption" id="caption">Giữa thung lũng xanh, một hành trình mới bắt đầu.</div>
-    <div class="player-controls">
-      <div class="progress"><span id="progressBar"></span></div>
-      <div class="control-row">
-        <button class="round-btn focusable" id="rewind" aria-label="Lùi 10 giây">−10</button>
-        <button class="play-main focusable" id="playPause" aria-label="Phát hoặc tạm dừng">▶</button>
-        <button class="round-btn focusable" id="forward" aria-label="Tiến 10 giây">+10</button>
-        <button class="voice-toggle focusable active" id="voiceToggle"><span class="voice-dot"></span><span><b>AI thuyết minh</b><small>Tiếng Việt</small></span><i>✓</i></button>
-        <button class="round-btn focusable" id="fullscreen" aria-label="Toàn màn hình">⛶</button>
-      </div>
-    </div>
-  </div>
 
   <div class="toast" id="toast" role="status"></div>
   <script src="app.js"></script>

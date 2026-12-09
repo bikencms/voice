@@ -1,14 +1,79 @@
-const video=document.getElementById('video');const player=document.getElementById('player');const playPause=document.getElementById('playPause');const voiceToggle=document.getElementById('voiceToggle');const caption=document.getElementById('caption');const progressBar=document.getElementById('progressBar');let voiceEnabled=true;let lastCue=-1;const cues=[{t:0,text:'Giữa thung lũng xanh, một hành trình mới bắt đầu.'},{t:8,text:'Ánh nắng xuyên qua tán lá, đánh thức cả khu rừng.'},{t:17,text:'Một người bạn nhỏ xuất hiện, tò mò trước thế giới rộng lớn.'},{t:29,text:'Phía trước là con đường chưa ai từng đặt chân tới.'},{t:42,text:'Nhưng đôi khi, điều kỳ diệu lại nằm ngay bên cạnh ta.'}];
-function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');clearTimeout(el.timer);el.timer=setTimeout(()=>el.classList.remove('show'),2200)}
-function speak(text){if(!voiceEnabled||!('speechSynthesis'in window))return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='vi-VN';u.rate=.92;u.pitch=.98;speechSynthesis.speak(u)}
-function openPlayer(title){document.getElementById('playerTitle').textContent=title;player.classList.add('open');player.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';lastCue=-1;video.play().then(()=>{playPause.textContent='❚❚'}).catch(()=>{});setTimeout(()=>document.getElementById('closePlayer').focus(),100)}
-function closePlayer(){video.pause();speechSynthesis?.cancel();player.classList.remove('open');player.setAttribute('aria-hidden','true');document.body.style.overflow='';document.querySelector('.play-trigger')?.focus()}
-document.querySelectorAll('.play-trigger').forEach(b=>b.addEventListener('click',()=>openPlayer(b.dataset.title)));
-document.getElementById('closePlayer').addEventListener('click',closePlayer);document.getElementById('rewind').addEventListener('click',()=>video.currentTime=Math.max(0,video.currentTime-10));document.getElementById('forward').addEventListener('click',()=>video.currentTime=Math.min(video.duration||999,video.currentTime+10));
-playPause.addEventListener('click',()=>{if(video.paused){video.play();playPause.textContent='❚❚'}else{video.pause();speechSynthesis?.cancel();playPause.textContent='▶'}});voiceToggle.addEventListener('click',()=>{voiceEnabled=!voiceEnabled;voiceToggle.classList.toggle('active',voiceEnabled);voiceToggle.querySelector('i').textContent=voiceEnabled?'✓':'—';if(!voiceEnabled)speechSynthesis?.cancel();toast(voiceEnabled?'Đã bật thuyết minh tiếng Việt':'Đã tắt thuyết minh')});
-document.getElementById('fullscreen').addEventListener('click',()=>player.requestFullscreen?.());document.getElementById('detailButton').addEventListener('click',()=>toast('Hành trình xanh · Phiêu lưu · T16 · 4K'));document.getElementById('searchButton').addEventListener('click',()=>toast('Tìm kiếm bằng giọng nói sẽ có ở bản tiếp theo'));
-video.addEventListener('timeupdate',()=>{progressBar.style.width=((video.currentTime/(video.duration||1))*100)+'%';let i=-1;for(let n=0;n<cues.length;n++)if(video.currentTime>=cues[n].t)i=n;if(i!==lastCue&&i>=0){lastCue=i;caption.textContent=cues[i].text;speak(cues[i].text)}});video.addEventListener('ended',()=>{playPause.textContent='▶';speechSynthesis?.cancel()});
-function updateClock(){document.getElementById('clock').textContent=new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())}updateClock();setInterval(updateClock,30000);
-function focusables(){return[...document.querySelectorAll((player.classList.contains('open')?'.player ': '')+'.focusable')].filter(el=>el.offsetParent!==null)}
-document.addEventListener('keydown',e=>{if(e.key==='Escape'||e.key==='BrowserBack'){if(player.classList.contains('open')){e.preventDefault();closePlayer()}return}if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter'].includes(e.key))return;const active=document.activeElement;if(e.key==='Enter'&&active?.classList.contains('focusable')){active.click();return}const items=focusables();if(!items.length)return;if(!items.includes(active)){items[0].focus();return}e.preventDefault();const r=active.getBoundingClientRect();const cx=r.left+r.width/2,cy=r.top+r.height/2;const candidates=items.filter(x=>x!==active).map(x=>{const q=x.getBoundingClientRect(),dx=q.left+q.width/2-cx,dy=q.top+q.height/2-cy;const valid=e.key==='ArrowRight'?dx>8:e.key==='ArrowLeft'?dx<-8:e.key==='ArrowDown'?dy>8:dy<-8;const primary=e.key==='ArrowRight'||e.key==='ArrowLeft'?Math.abs(dx):Math.abs(dy);const cross=e.key==='ArrowRight'||e.key==='ArrowLeft'?Math.abs(dy):Math.abs(dx);return{x,valid,score:primary+cross*2.4}}).filter(o=>o.valid).sort((a,b)=>a.score-b.score);if(candidates[0]){candidates[0].x.focus();candidates[0].x.scrollIntoView({behavior:'smooth',block:'center',inline:'center'})}});
+const toastElement = document.getElementById('toast');
+
+function toast(message) {
+  toastElement.textContent = message;
+  toastElement.classList.add('show');
+  clearTimeout(toastElement.timer);
+  toastElement.timer = setTimeout(() => toastElement.classList.remove('show'), 2600);
+}
+
+function netflixUrl(titleId) {
+  return titleId
+    ? `https://www.netflix.com/watch/${encodeURIComponent(titleId)}`
+    : 'https://www.netflix.com/browse';
+}
+
+function openNetflix(titleId) {
+  toast('Đang chuyển sang ứng dụng Netflix…');
+  setTimeout(() => window.location.assign(netflixUrl(titleId)), 450);
+}
+
+document.querySelectorAll('.netflix-trigger').forEach(button => {
+  button.addEventListener('click', () => openNetflix(button.dataset.netflixId));
+});
+
+document.getElementById('detailButton').addEventListener('click', () => {
+  toast('Trong Netflix, chọn Âm thanh & Phụ đề → Tiếng Việt');
+});
+
+document.getElementById('searchButton').addEventListener('click', () => openNetflix());
+
+function updateClock() {
+  document.getElementById('clock').textContent = new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit', minute: '2-digit', hour12: false
+  }).format(new Date());
+}
+
+updateClock();
+setInterval(updateClock, 30000);
+
+function focusables() {
+  return [...document.querySelectorAll('.focusable')].filter(element => element.offsetParent !== null);
+}
+
+document.addEventListener('keydown', event => {
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
+  const active = document.activeElement;
+  if (event.key === 'Enter' && active?.classList.contains('focusable')) {
+    active.click();
+    return;
+  }
+  const items = focusables();
+  if (!items.length) return;
+  if (!items.includes(active)) {
+    items[0].focus();
+    return;
+  }
+  event.preventDefault();
+  const rect = active.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  const horizontal = event.key === 'ArrowRight' || event.key === 'ArrowLeft';
+  const candidates = items.filter(item => item !== active).map(item => {
+    const next = item.getBoundingClientRect();
+    const dx = next.left + next.width / 2 - centerX;
+    const dy = next.top + next.height / 2 - centerY;
+    const valid = event.key === 'ArrowRight' ? dx > 8
+      : event.key === 'ArrowLeft' ? dx < -8
+      : event.key === 'ArrowDown' ? dy > 8 : dy < -8;
+    const primary = horizontal ? Math.abs(dx) : Math.abs(dy);
+    const cross = horizontal ? Math.abs(dy) : Math.abs(dx);
+    return { item, valid, score: primary + cross * 2.4 };
+  }).filter(candidate => candidate.valid).sort((a, b) => a.score - b.score);
+  if (candidates[0]) {
+    candidates[0].item.focus();
+    candidates[0].item.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  }
+});
+
 document.querySelector('.primary').focus();
