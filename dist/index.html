@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#07090d" />
-  <title>CineVoice TV — Phim hay, nghe thật đã</title>
+  <title>CineVoice TV — Thuyết minh AI trên Smart TV</title>
   <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="netflix.css" />
   <link rel="stylesheet" href="studio.css" />
+  <link rel="stylesheet" href="clean.css" />
 </head>
 <body>
   <header class="topbar">
@@ -16,9 +16,9 @@
     </a>
     <nav aria-label="Điều hướng chính">
       <a class="nav-link focusable active" href="#home">Trang chủ</a>
-      <a class="nav-link focusable" href="#movies">Phim lẻ</a>
-      <a class="nav-link focusable" href="#series">Phim bộ</a>
-      <button class="icon-btn focusable" id="searchButton" aria-label="Tìm kiếm">⌕</button>
+      <a class="nav-link focusable" href="#studio">Studio AI</a>
+      <a class="nav-link focusable" href="#features">Cách hoạt động</a>
+      <button class="icon-btn focusable" id="helpButton" aria-label="Trợ giúp">?</button>
     </nav>
     <div class="clock" id="clock">20:30</div>
   </header>
@@ -27,18 +27,18 @@
     <section class="hero" aria-labelledby="heroTitle">
       <div class="aurora one"></div><div class="aurora two"></div>
       <div class="hero-content">
-        <div class="eyebrow"><span></span> XEM TRÊN NETFLIX</div>
-        <h1 id="heroTitle">Stranger<br><strong>Things</strong></h1>
-        <p class="meta"><b>T16</b><span>Series</span><span>5 mùa</span><span>Netflix</span></p>
-        <p class="synopsis">Chọn phim trên CineVoice, sau đó tiếp tục xem an toàn trong ứng dụng Netflix chính thức trên Android TV.</p>
+        <div class="eyebrow"><span></span> CINEVOICE STUDIO</div>
+        <h1 id="heroTitle">Thuyết minh<br><strong>AI</strong></h1>
+        <p class="meta"><b>TV</b><span>MP4 / WebM</span><span>SRT / VTT</span><span>Giọng Việt</span></p>
+        <p class="synopsis">Biến phụ đề tiếng Việt thành giọng đọc đồng bộ ngay trên Android Smart TV — không cần xử lý hay tải video lên máy chủ.</p>
         <div class="hero-actions">
-          <button class="primary netflix focusable netflix-trigger" data-netflix-id="80057281">N&nbsp;&nbsp; Mở Netflix</button>
-          <button class="secondary focusable" id="detailButton">ⓘ&nbsp;&nbsp; Cách sử dụng</button>
+          <a class="primary focusable" href="#studio">Bắt đầu thuyết minh</a>
+          <button class="secondary focusable" id="heroDemo">▶&nbsp;&nbsp; Xem bản mẫu</button>
         </div>
       </div>
-      <aside class="narration-card" aria-label="Phụ đề và âm thanh Netflix">
+      <aside class="narration-card" aria-label="Đồng bộ phụ đề tiếng Việt">
         <div class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <div><b>Âm thanh & phụ đề</b><span>Chọn Tiếng Việt trong Netflix</span></div>
+        <div><b>Đồng bộ theo timestamp</b><span>Giọng Việt · Xử lý trên thiết bị</span></div>
       </aside>
       <div class="scroll-hint">Khám phá <span>↓</span></div>
     </section>
@@ -74,22 +74,10 @@
       </div>
     </section>
 
-    <section class="content-section" id="movies">
-      <div class="section-heading"><div><span class="kicker">MỞ BẰNG ỨNG DỤNG CHÍNH THỨC</span><h2>Xem trên Netflix</h2></div><span class="remote-tip">Dùng ◀ ▶ và nhấn OK</span></div>
-      <div class="movie-row" role="list">
-        <button class="movie-card focusable netflix-trigger c1" data-netflix-id="80057281" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">ST</span><span class="card-copy"><b>Stranger Things</b><small>Khoa học viễn tưởng</small></span></button>
-        <button class="movie-card focusable netflix-trigger c2" data-netflix-id="81231974" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">W</span><span class="card-copy"><b>Wednesday</b><small>Bí ẩn · Hài đen</small></span></button>
-        <button class="movie-card focusable netflix-trigger c3" data-netflix-id="81040344" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">456</span><span class="card-copy"><b>Squid Game</b><small>Chính kịch · Sinh tồn</small></span></button>
-        <button class="movie-card focusable netflix-trigger c4" data-netflix-id="80217863" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">☠</span><span class="card-copy"><b>ONE PIECE</b><small>Phiêu lưu · Hành động</small></span></button>
-        <button class="movie-card focusable netflix-trigger c5" data-netflix-id="80189685" role="listitem"><span class="quality netflix-badge">NETFLIX</span><span class="art">W</span><span class="card-copy"><b>The Witcher</b><small>Kỳ ảo · Hành động</small></span></button>
-      </div>
+    <section class="content-section feature-strip" id="features">
+      <div><span class="kicker">ĐƠN GIẢN & RIÊNG TƯ</span><h2>Phụ đề vào.<br><strong>Giọng Việt ra.</strong></h2></div>
+      <div class="features"><div><b>⌁</b><span><strong>Đồng bộ chính xác</strong><small>Đọc theo timestamp SRT/VTT</small></span></div><div><b>▣</b><span><strong>Tối ưu Smart TV</strong><small>Điều khiển trọn vẹn bằng remote</small></span></div><div><b>文</b><span><strong>Xử lý tại chỗ</strong><small>Không tải video lên CineVoice</small></span></div></div>
     </section>
-
-    <section class="content-section feature-strip" id="series">
-      <div><span class="kicker">CHUYỂN TIẾP AN TOÀN</span><h2>Một nút bấm.<br><strong>Mở đúng ứng dụng.</strong></h2></div>
-      <div class="features"><div><b>N</b><span><strong>Netflix chính thức</strong><small>Không sao chép hoặc nhúng video</small></span></div><div><b>▣</b><span><strong>Tối ưu Smart TV</strong><small>Điều khiển trọn vẹn bằng remote</small></span></div><div><b>文</b><span><strong>Tiếng Việt</strong><small>Chọn trong mục Âm thanh & Phụ đề</small></span></div></div>
-    </section>
-    <p class="legal-note">CineVoice là trình khởi chạy độc lập, không liên kết hoặc được Netflix tài trợ. Nội dung, ngôn ngữ và khả năng phát phụ thuộc tài khoản, khu vực và thiết bị Netflix của bạn.</p>
   </main>
 
   <div class="player studio-player" id="studioPlayer" aria-hidden="true">

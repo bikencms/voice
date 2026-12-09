@@ -27,23 +27,10 @@ function setStudioStatus(message, type = '') {
   studioStatus.className = `studio-status ${type}`.trim();
 }
 
-function netflixUrl(titleId) {
-  return titleId ? `https://www.netflix.com/watch/${encodeURIComponent(titleId)}` : 'https://www.netflix.com/browse';
-}
-
-function openNetflix(titleId) {
-  toast('Đang chuyển sang ứng dụng Netflix…');
-  setTimeout(() => window.location.assign(netflixUrl(titleId)), 450);
-}
-
-document.querySelectorAll('.netflix-trigger').forEach(button => {
-  button.addEventListener('click', () => openNetflix(button.dataset.netflixId));
+document.getElementById('helpButton').addEventListener('click', () => {
+  document.getElementById('studio').scrollIntoView({ behavior: 'smooth' });
+  toast('Nhập URL video trực tiếp và phụ đề SRT/VTT để bắt đầu.');
 });
-
-document.getElementById('detailButton').addEventListener('click', () => {
-  toast('Trong Netflix, chọn Âm thanh & Phụ đề → Tiếng Việt');
-});
-document.getElementById('searchButton').addEventListener('click', () => openNetflix());
 
 function parseTimestamp(value) {
   const match = value.trim().replace(',', '.').match(/(?:(\d+):)?(\d{2}):(\d{2}(?:\.\d+)?)/);
@@ -162,6 +149,10 @@ document.getElementById('demoStudio').addEventListener('click', async () => {
   } catch (error) {
     setStudioStatus(error.message || 'Không tải được bản mẫu.', 'error');
   }
+});
+
+document.getElementById('heroDemo').addEventListener('click', () => {
+  document.getElementById('demoStudio').click();
 });
 
 studioVideo.addEventListener('timeupdate', () => {

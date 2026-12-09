@@ -1,0 +1,10 @@
+.hero-actions a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.hero h1 strong {
+  color: var(--cyan);
+  -webkit-text-stroke: 0;
+}
