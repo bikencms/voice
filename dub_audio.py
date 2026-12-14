@@ -27,10 +27,37 @@ def episode_sources(path):
     return sorted(episodes.items())
 
 
+def subtitle_lines(tsv):
+    groups = {}
+    for word in csv.DictReader(tsv.splitlines(), delimiter='\t', quoting=csv.QUOTE_NONE):
+        text = word['text'].strip()
+        if word['level'] != '5' or not any(char.isalnum() for char in text):
+            continue
+        confidence = float(word['conf'])
+        if confidence < 28:
+            continue
+        x, y, width, height = (int(word[key]) for key in ('left', 'top', 'width', 'height'))
+        if y < OCR_HEIGHT * .32 or not 8 <= height <= OCR_HEIGHT * .26:
+            continue
+        key = tuple(word[field] for field in ('block_num', 'par_num', 'line_num'))
+        groups.setdefault(key, []).append((x, y, width, text, confidence))
+    lines = []
+    for words in groups.values():
+        words.sort()
+        center = (words[0][0] + words[-1][0] + words[-1][2]) / 2
+        confidence = sum(word[4] for word in words) / len(words)
+        text = ' '.join(word[3] for word in words)
+        minimum = 48 if len(words) > 1 else 75
+        if OCR_WIDTH * .29 <= center <= OCR_WIDTH * .71 and confidence >= minimum and len(text) >= 3:
+            lines.append((min(word[1] for word in words), text, confidence))
+    lines.sort()
+    return ' '.join(line[1] for line in lines), sum(line[2] for line in lines) / max(1, len(lines))
+
+
 def recognize(source, ffmpeg, tesseract, stop):
     header = f'P5\n{OCR_WIDTH} {OCR_HEIGHT}\n255\n'.encode()
     size = OCR_WIDTH * OCR_HEIGHT
-    threshold = bytes(255 if level >= 185 else 0 for level in range(256))
+    threshold = bytes(255 if level >= 165 else 0 for level in range(256))
     command = [ffmpeg, '-v', 'error', '-xerror', '-i', str(source), '-an', '-vf',
                f'fps=2:start_time=0,crop=iw:ih*0.4:0:ih*0.6,scale={OCR_WIDTH}:{OCR_HEIGHT},format=gray',
                '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1']
@@ -45,28 +72,33 @@ def recognize(source, ffmpeg, tesseract, stop):
                     raise RuntimeError('Khung hình OCR bị thiếu dữ liệu.')
                 timestamp = index / 2
                 mask = frame.translate(threshold)
-                text = ''
+                text, confidence = '', 0
                 if mask.count(255) >= 100:
-                    result = subprocess.run([tesseract, 'stdin', 'stdout', '-l', 'vie', '--psm', '11'],
+                    result = subprocess.run([tesseract, 'stdin', 'stdout', '-l', 'vie', '--psm', '11',
+                                             '-c', 'tessedit_create_tsv=1'],
                                             input=header + mask, capture_output=True, timeout=15)
                     if result.returncode:
                         raise RuntimeError(result.stderr.decode(errors='replace').strip())
-                    candidate = ' '.join(result.stdout.decode('utf-8').split())
-                    if len(candidate) >= 3 and any(letter.isalpha() for letter in candidate):
-                        text = candidate
-                if text and current and SequenceMatcher(None, current[2].casefold(), text.casefold()).ratio() >= .85:
-                    current = (current[0], timestamp + .5, current[2])
-                else:
-                    if current and current[1] - current[0] >= 1:
-                        cues.append(current)
-                    current = (timestamp, timestamp + .5, text) if text else None
+                    text, confidence = subtitle_lines(result.stdout.decode('utf-8'))
+                if current and text:
+                    old_key = re.sub(r'\W+', '', current[2].casefold())
+                    new_key = re.sub(r'\W+', '', text.casefold())
+                    if timestamp <= current[1] + .5 and SequenceMatcher(None, old_key, new_key).ratio() >= .75:
+                        best = (text, confidence) if confidence > current[3] else current[2:]
+                        current = (current[0], timestamp + .5, *best)
+                        continue
+                if current and (text or timestamp > current[1] + .5):
+                    cues.append(current[:3])
+                    current = None
+                if text:
+                    current = (timestamp, timestamp + .5, text, confidence)
             if frames.wait():
                 raise RuntimeError('FFmpeg không đọc hết được video nguồn.')
         finally:
             if frames.poll() is None:
                 frames.kill()
-    if current and current[1] - current[0] >= 1:
-        cues.append(current)
+    if current:
+        cues.append(current[:3])
     return cues
 
 
@@ -96,7 +128,7 @@ def silence(output, frames):
     output.writeframesraw(block[:(frames % SAMPLE_RATE) * 2])
 
 
-async def narration(cues, temp, ffmpeg, stop):
+async def narration(cues, temp, ffmpeg, stop, cache):
     voice_path = temp / 'narration.wav'
     clip = temp / 'line.mp3'
     cursor = 0
@@ -110,7 +142,14 @@ async def narration(cues, temp, ffmpeg, stop):
             available = round(min(end + .7, next_start) * SAMPLE_RATE) - start_frame
             if available < SAMPLE_RATE // 4:
                 continue
-            await synthesize(text, clip)
+            if text in cache:
+                clip.write_bytes(cache[text])
+                cache.move_to_end(text)
+            else:
+                await synthesize(text, clip)
+                cache[text] = clip.read_bytes()
+                if len(cache) > 48:
+                    cache.popitem(last=False)
             pcm = decode_speech(ffmpeg, clip)
             if len(pcm) > available * 2:
                 tempo = min(2, len(pcm) / (available * 2))

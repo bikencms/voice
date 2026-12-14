@@ -1,6 +1,6 @@
 """Serve a rolling HLS playlist with Nam Minh mixed into the original audio."""
 import asyncio
-from collections import deque
+from collections import OrderedDict, deque
 from pathlib import Path
 import re
 import secrets
@@ -47,22 +47,26 @@ def prerequisites():
 
 def capture(ffmpeg, url, seek, destination):
     result = subprocess.run([
-        ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-rw_timeout', '15000000',
+        ffmpeg, '-hide_banner', '-loglevel', 'info', '-nostats', '-nostdin', '-rw_timeout', '15000000',
         '-ss', str(seek), '-i', url, '-t', str(SEGMENT_SECONDS),
         '-map', '0:v:0', '-map', '0:a:0', '-vf', 'scale=-2:480',
         '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
-        '-b:v', '350k', '-maxrate', '385k', '-bufsize', '770k',
+        '-crf', '22',
         '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '64k',
         '-progress', 'pipe:1', str(destination),
     ], capture_output=True, text=True, check=True, timeout=90)
     times = re.findall(r'^out_time_us=(\d+)$', result.stdout, re.MULTILINE)
-    return min(SEGMENT_SECONDS, int(times[-1]) / 1_000_000) if times else 0
+    match = re.search(r'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)', result.stderr)
+    total = sum(float(value) * scale for value, scale in zip(match.groups(), (3600, 60, 1))) if match else None
+    return (min(SEGMENT_SECONDS, int(times[-1]) / 1_000_000) if times else 0), total
 
 
 class DubSession:
-    def __init__(self, episode, url, ffmpeg, tesseract):
+    def __init__(self, episode, url, ffmpeg, tesseract, start=0):
         self.token = secrets.token_urlsafe(20)
         self.episode = episode
+        self.start = start
+        self.duration = None
         self.url = url
         self.ffmpeg = ffmpeg
         self.tesseract = tesseract
@@ -90,14 +94,18 @@ class DubSession:
                 root = Path(directory)
                 first_part_time = None
                 number = 0
+                speech_cache = OrderedDict()
                 try:
                     while not self.stop.is_set():
                         source = root / 'source.mp4'
-                        duration = capture(self.ffmpeg, self.url, number * SEGMENT_SECONDS, source)
+                        duration, total = capture(self.ffmpeg, self.url, self.start + number * SEGMENT_SECONDS, source)
+                        with self.lock:
+                            if total:
+                                self.duration = total
                         if duration < .2 or self.stop.is_set():
                             break
                         cues = recognize(source, self.ffmpeg, self.tesseract, self.stop)
-                        voice = asyncio.run(narration(cues, root, self.ffmpeg, self.stop)) if cues else None
+                        voice = asyncio.run(narration(cues, root, self.ffmpeg, self.stop, speech_cache)) if cues else None
                         if self.stop.is_set():
                             break
                         segment = root / f'{number}.ts'
@@ -144,6 +152,9 @@ class DubSession:
                 import json
                 return 200, 'application/json', json.dumps({
                     'ready': self.ready, 'ended': self.ended, 'error': self.error,
+                    'duration': self.duration, 'start': self.start,
+                    'windowStart': self.start + (self.parts[0][0] if self.parts else 0) * SEGMENT_SECONDS,
+                    'segmentSeconds': SEGMENT_SECONDS,
                 }).encode()
             if resource == 'index.m3u8':
                 if not self.ready:

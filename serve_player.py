@@ -31,7 +31,7 @@ class Player(BaseHTTPRequestHandler):
             return {'session':None,'stopping':False}
         if active.stop.is_set():
             return {'session':None,'stopping':True}
-        return {'session':active.token,'episode':active.episode,'stopping':False}
+        return {'session':active.token,'episode':active.episode,'start':active.start,'stopping':False}
 
     def dub_request(self,route):
         with self.session_lock:
@@ -41,19 +41,23 @@ class Player(BaseHTTPRequestHandler):
                     length=int(self.headers.get('Content-Length','0'))
                     if not 0<length<=256:
                         raise ValueError()
-                    episode=int(json.loads(self.rfile.read(length))['episode'])
+                    payload=json.loads(self.rfile.read(length))
+                    episode=int(payload['episode'])
+                    start=int(payload.get('start',0))
+                    if not 0<=start<=24*3600:
+                        raise ValueError()
                     state=self.session_state()
                     if state['stopping']:
                         return self.json_reply(409,{'error':'Máy chủ đang dọn phiên vừa dừng.'})
                     if state['session']:
-                        if active.episode==episode:
+                        if active.episode==episode and ('start' not in payload or active.start==start):
                             return self.json_reply(200,state)
                         return self.json_reply(409,{'error':'Đang phát tập khác.'})
                     source=dict(episode_sources(root/'video.csv')).get(episode)
                     if not source:
                         return self.json_reply(404,{'error':'Không tìm thấy tập.'})
-                    Player.active=DubSession(episode,source,*prerequisites())
-                except (ValueError,TypeError,KeyError):
+                    Player.active=DubSession(episode,source,*prerequisites(),start=start)
+                except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
                     return self.json_reply(400,{'error':'Số tập không hợp lệ.'})
                 except (OSError,RuntimeError) as error:
                     return self.json_reply(503,{'error':str(error)})

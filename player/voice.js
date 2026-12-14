@@ -2,7 +2,7 @@
 const voice=q('#voice'),toggle=q('#talk'),speed=q('#speed'),heard=q('#heard'),audio=new Audio();
 const sayStatus=t=>heard.textContent=t;
 let enabled=false,worker,busy=false,last='',generation=0,serial=0,volume,source,ocrBlocked=false;
-let lastFrame=-1;
+let lastFrame=-1,retryAfter=0;
 const synth=window.speechSynthesis;
 const browserVoices=()=>synth?.getVoices()||[];
 function preference(key,value){
@@ -13,7 +13,7 @@ function preference(key,value){
 }
 const online=!localFile;
 function voices(){
- const pref=voice.value||preference('cineVoice');
+ const pref=preference('cineVoice')||voice.value||(online?'NamMinh':'');
  voice.replaceChildren();
  if(online)for(const [id,name] of [['HoaiMy','Hoài My · AI nữ'],['NamMinh','Nam Minh · AI nam']])voice.add(new Option(name,id));
  for(const x of browserVoices().filter(x=>/^vi/i.test(x.lang)))voice.add(new Option(x.name,x.voiceURI));
@@ -33,7 +33,7 @@ function stop(){
  serial++;audio.pause();synth?.cancel();restore();
  if(source){URL.revokeObjectURL(source);source=null}
 }
-function reset(){generation++;last='';lastFrame=-1;stop()}
+function reset(){generation++;last='';lastFrame=-1;retryAfter=0;stop()}
 voice.onchange=()=>{preference('cineVoice',voice.value);reset()};
 let request=0;
 async function speak(text,fallback=false){
@@ -64,8 +64,14 @@ async function speak(text,fallback=false){
  u.voice=browserVoices().find(x=>fallback?/^vi/i.test(x.lang):x.voiceURI===voice.value)||null;
  u.onstart=duck;u.onend=done;u.onerror=()=>{done();if(id===serial)sayStatus('Không đọc được. Hãy thử giọng khác.')};synth.speak(u)
  }
- }catch{if(epoch!==generation||ticket!==request)return;
+ }catch(error){if(epoch!==generation||ticket!==request)return;
+ if(error.name==='NotAllowedError'){
+  last='';retryAfter=Date.now()+2000;
+  sayStatus('Nhấn ▶ trên video để cho phép phát giọng thuyết minh.');
+  return;
+ }
  if(!fallback&&synth&&voice.value&&online){sayStatus('Dùng giọng dự phòng · '+text);return speak(text,true)}
+ last='';retryAfter=Date.now()+2000;
  restore();sayStatus('Không phát được giọng này. Kiểm tra kết nối hoặc chọn giọng khác.')}
 }
 q('#sample').onclick=()=>{if(!v.paused)v.pause();setTimeout(()=>speak('Xin chào, đây là giọng thuyết minh bạn đã chọn.'),100)};
@@ -87,14 +93,14 @@ const key=t=>t.toLocaleLowerCase('vi').normalize('NFC').replace(/[^\p{L}\p{N}]/g
 function readText(text){
  text=text.replace(/\s+/g,' ').trim();
  if(!text){last='';return}
- if(key(text)===key(last))return;
+ if(key(text)===key(last)||Date.now()<retryAfter)return;
  last=text;sayStatus(text);speak(text)
 }
 function selectedTrack(){
  return Array.from(v.textTracks||[]).find(track=>track.mode==='showing'&&['subtitles','captions'].includes(track.kind));
 }
-setInterval(async()=>{
- if(!enabled||v.paused||v.seeking||v.readyState<2)return;
+async function readFrame(){
+ if(!enabled||v.dataset.dubbed==='yes'||v.paused||v.seeking||v.readyState<2)return;
  const track=selectedTrack();
  if(track){
   readText(Array.from(track.activeCues||[],cue=>cue.getCueAsHTML?cue.getCueAsHTML().textContent:cue.text||'').join(' '));
@@ -113,8 +119,8 @@ setInterval(async()=>{
  let bright=0;
  for(let i=0;i<d.length;i+=4){
   const r=d[i],g=d[i+1],b=d[i+2];
-  const white=Math.min(r,g,b)>=190;
-  const yellow=r>=195&&g>=175&&b+35<g;
+  const white=Math.min(r,g,b)>=175;
+  const yellow=r>=185&&g>=155&&b+30<g;
   if(white||yellow)bright++;
   d[i]=d[i+1]=d[i+2]=white||yellow?0:255;
  }
@@ -145,5 +151,12 @@ setInterval(async()=>{
   ?'Nguồn video chặn đọc khung hình (CORS). Hãy chọn nguồn khác hoặc bật phụ đề có sẵn.'
   :'Không nhận dạng được phụ đề trên khung hình này. Hãy kiểm tra kết nối rồi bật lại thuyết minh.');
  }finally{busy=false}
-},450)
+}
+v.addEventListener('seeked',readFrame);
+v.addEventListener('playing',readFrame);
+setInterval(readFrame,450);
+if(!toggle.disabled&&preference('cinevoice-web-auto')!=='off'){
+ toggle.click();
+}
+toggle.addEventListener('click',()=>preference('cinevoice-web-auto',enabled?'on':'off'));
 })();

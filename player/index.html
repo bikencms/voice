@@ -11,6 +11,9 @@
 <div id="dub-controls" hidden>
 <button id="dub-toggle" type="button" aria-pressed="false">Phát bản thuyết minh Nam Minh</button>
 <small id="dub-status" role="status"></small>
+<p id="dub-timeline" hidden><label for="dub-position">Vị trí trong tập</label>
+<input id="dub-position" type="range" min="0" step="1" value="0" style="width:min(55vw,500px)">
+<output id="dub-time" for="dub-position"></output></p>
 <p id="dub-external" hidden><label>HLS cho VLC <input id="dub-url" readonly size="38"></label></p>
 </div>
 <details id="web-voice" open style="background:#131f29;padding:16px;border-radius:14px">
@@ -83,7 +86,8 @@ v.onerror=()=>{
 };
 const localFile=location.protocol==='file:';
 const dubButton=q('#dub-toggle'),dubStatus=q('#dub-status'),dubURL=q('#dub-url');
-let dubToken=null,dubTimer,dubBusy=false,dubFailed=false;
+const dubPosition=q('#dub-position'),dubTime=q('#dub-time');
+let dubToken=null,dubTimer,dubBusy=false,dubFailed=false,dubOffset=0,dubState,dubScrubbing=false;
 async function dubRequest(route,data){
  const options=data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)};
  const response=await fetch('/dub/'+route,options);
@@ -96,20 +100,51 @@ function dubUI(active){
  dubButton.setAttribute('aria-pressed',active);
  q('#web-voice').hidden=active;
  sel.disabled=active;
- if(active&&q('#talk').getAttribute('aria-pressed')==='true')q('#talk').click();
+ v.dataset.dubbed=active?'yes':'';
+ if(!active)q('#dub-timeline').hidden=true;
 }
+function showDubTime(){
+ const seconds=Number(dubPosition.value),minutes=Math.floor(seconds/60);
+ dubTime.value=minutes+':'+String(seconds%60).padStart(2,'0');
+}
+function updateDubTime(){
+ if(!dubToken||dubScrubbing||!dubState?.duration)return;
+ dubPosition.value=Math.max(0,Math.floor(v.currentTime+dubOffset));
+ showDubTime();
+}
+v.addEventListener('timeupdate',updateDubTime);
+dubPosition.oninput=()=>{dubScrubbing=true;showDubTime()};
+dubPosition.onblur=()=>{dubScrubbing=false;updateDubTime()};
+dubPosition.onchange=()=>{
+ const position=Number(dubPosition.value);
+ dubScrubbing=false;
+ if(dubToken)changeDub(index,position);
+};
 async function pollDub(token){
  try{
   const state=await dubRequest(token+'/status');
   if(dubToken!==token||dubBusy)return;
+  dubState=state;
+  if(state.duration){
+   dubPosition.max=Math.max(0,Math.ceil(state.duration)-1);
+   q('#dub-timeline').hidden=false;updateDubTime();
+  }
   if(state.ready&&q('#dub-external').hidden){
    const stream='/dub/'+token+'/index.m3u8';
    dubURL.value=new URL(stream,location.href).href;q('#dub-external').hidden=false;
    if(window.Hls?.isSupported()){
     hls=new Hls({liveSyncDurationCount:2,liveMaxLatencyDurationCount:5});
+    hls.on(Hls.Events.FRAG_CHANGED,(_,event)=>{
+     const frag=event.frag;
+     if(typeof frag.sn==='number')dubOffset=state.start+frag.sn*state.segmentSeconds-frag.start;
+     updateDubTime();
+    });
     hls.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal)fail('Luồng gián đoạn. Hãy dừng và mở lại bản thuyết minh.')});
     hls.loadSource(stream);hls.attachMedia(v);
-   }else v.src=stream;
+   }else{
+    dubOffset=state.windowStart;
+    v.src=stream;
+   }
    startPlayback();
   }
   dubFailed=Boolean(state.error);
@@ -127,10 +162,12 @@ function attachDub(session){
  if(i===-1)throw Error('Tập đang phát không có trong danh sách.');
  clearMedia();selectEpisode(i);
  q('#error').textContent='';q('#dub-external').hidden=true;
+ dubState=null;dubOffset=session.start||0;dubScrubbing=false;
+ dubPosition.value=dubOffset;showDubTime();
  dubToken=session.session;dubFailed=false;dubUI(true);
  msg('Đang kết nối…');dubStatus.textContent='Đang tạo bộ đệm thuyết minh Nam Minh…';
 }
-async function changeDub(target){
+async function changeDub(target,position=0){
  if(dubBusy)return;
  dubBusy=true;dubButton.disabled=true;clearTimeout(dubTimer);
  try{
@@ -139,13 +176,14 @@ async function changeDub(target){
    dubToken=null;dubFailed=false;clearMedia();q('#dub-external').hidden=true;
   }
   if(target!==null){
+   q('#dub-timeline').hidden=true;
    let current=await dubRequest('current');
    while(current.stopping){
     dubStatus.textContent='Đang dọn bộ đệm của phiên trước…';
     await new Promise(resolve=>setTimeout(resolve,1000));
     current=await dubRequest('current');
    }
-   attachDub(current.session?current:await dubRequest('start',{episode:Number(episodes[target][0])}));
+   attachDub(current.session?current:await dubRequest('start',{episode:Number(episodes[target][0]),start:position}));
   }else{
    dubUI(false);dubStatus.textContent='';load(true);
   }
@@ -157,7 +195,10 @@ async function changeDub(target){
   if(dubToken)pollDub(dubToken);
  }
 }
-dubButton.onclick=()=>changeDub(dubToken?null:index);
+dubButton.onclick=()=>{
+ try{localStorage.setItem('cinevoice-dub-auto',dubToken?'off':'on')}catch{}
+ changeDub(dubToken?null:index);
+};
 dubURL.onclick=()=>dubURL.select();
 function parseCSV(text){
  const rows=[];let row=[],field='',quoted=false;
@@ -210,6 +251,11 @@ readEpisodes().then(async data=>{
   const current=await dubRequest('current');
   q('#dub-controls').hidden=false;
   if(current.session){attachDub(current);pollDub(dubToken)}
+  else{
+   let auto=true;
+   try{auto=localStorage.getItem('cinevoice-dub-auto')!=='off'}catch{}
+   if(auto)changeDub(index);
+  }
  }catch{}
 }).catch(e=>fail(e.message))
 </script><script src="./tesseract.min.js"></script><script src="./voice.js"></script></html>
