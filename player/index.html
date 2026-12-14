@@ -148,7 +148,7 @@ async function pollDub(token){
    startPlayback();
   }
   dubFailed=Boolean(state.error);
-  dubStatus.textContent=state.error||(state.ready?'':'Đang tạo bộ đệm thuyết minh Nam Minh…');
+  dubStatus.textContent=state.error||(state.ready?(state.warning||''):'Đang tạo bộ đệm thuyết minh Nam Minh…');
   if(!state.ended&&!state.error)dubTimer=setTimeout(()=>pollDub(token),1500);
  }catch{
   if(dubToken===token&&!dubBusy){

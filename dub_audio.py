@@ -2,11 +2,16 @@
 import asyncio
 import csv
 from difflib import SequenceMatcher
+import json
 import re
+import shutil
 import subprocess
+from time import monotonic
+from urllib.request import Request, urlopen
 import wave
 
 VOICE = 'vi-VN-NamMinhNeural'
+SPEECH_ORIGIN = 'https://voice.ibear.vn'
 SAMPLE_RATE = 24000
 OCR_WIDTH, OCR_HEIGHT = 960, 216
 MIX = (
@@ -102,18 +107,46 @@ def recognize(source, ffmpeg, tesseract, stop):
     return cues
 
 
-async def synthesize(text, target):
+def hosted_speech(text):
+    request = Request(
+        SPEECH_ORIGIN + '/api/speech',
+        data=json.dumps({'voice': 'NamMinh', 'text': text[:260]}).encode(),
+        headers={'Origin': SPEECH_ORIGIN, 'Content-Type': 'application/json'},
+    )
+    with urlopen(request, timeout=10) as response:
+        audio = response.read(2_000_000)
+        if response.headers.get_content_type() != 'audio/mpeg' or not audio:
+            raise RuntimeError('API không trả âm thanh Nam Minh.')
+        return audio
+
+
+async def synthesize(text, target, connection):
     import edge_tts
 
-    for attempt in range(3):
+    if monotonic() >= connection.get('retry_at', 0):
         try:
             speech = edge_tts.Communicate(text, VOICE, rate='+10%')
-            await asyncio.wait_for(speech.save(str(target)), 30)
-            return
+            await asyncio.wait_for(speech.save(str(target)), 8)
+            return 'NamMinh'
         except Exception:
-            if attempt == 2:
-                raise
-            await asyncio.sleep(2 ** attempt)
+            connection['retry_at'] = monotonic() + 60
+    try:
+        target.write_bytes(await asyncio.to_thread(hosted_speech, text))
+        return 'NamMinh'
+    except (OSError, RuntimeError):
+        say = shutil.which('say')
+        if not say:
+            raise
+        fallback = target.with_suffix('.aiff')
+        try:
+            await asyncio.to_thread(
+                subprocess.run, [say, '-v', 'Linh', '-o', str(fallback), '--', text],
+                check=True, timeout=10, capture_output=True,
+            )
+            target.write_bytes(fallback.read_bytes())
+        finally:
+            fallback.unlink(missing_ok=True)
+        return 'Linh'
 
 
 def decode_speech(ffmpeg, clip, tempo=1):
@@ -128,29 +161,37 @@ def silence(output, frames):
     output.writeframesraw(block[:(frames % SAMPLE_RATE) * 2])
 
 
-async def narration(cues, temp, ffmpeg, stop, cache):
+async def narration(cues, temp, ffmpeg, stop, cache, connection):
     voice_path = temp / 'narration.wav'
-    clip = temp / 'line.mp3'
+    clip = temp / 'line.audio'
     cursor = 0
+    fallback_lines = missing_lines = 0
     with wave.open(str(voice_path), 'wb') as output:
         output.setparams((1, 2, SAMPLE_RATE, 0, 'NONE', 'not compressed'))
         for index, (start, end, text) in enumerate(cues):
             if stop.is_set():
-                return None
+                return None, fallback_lines, missing_lines
             start_frame = max(cursor, round(start * SAMPLE_RATE))
             next_start = cues[index + 1][0] if index + 1 < len(cues) else end + .7
             available = round(min(end + .7, next_start) * SAMPLE_RATE) - start_frame
             if available < SAMPLE_RATE // 4:
                 continue
-            if text in cache:
-                clip.write_bytes(cache[text])
-                cache.move_to_end(text)
-            else:
-                await synthesize(text, clip)
-                cache[text] = clip.read_bytes()
-                if len(cache) > 48:
-                    cache.popitem(last=False)
-            pcm = decode_speech(ffmpeg, clip)
+            try:
+                if text in cache:
+                    clip.write_bytes(cache[text])
+                    cache.move_to_end(text)
+                else:
+                    speaker = await synthesize(text, clip, connection)
+                    if speaker == 'NamMinh':
+                        cache[text] = clip.read_bytes()
+                        if len(cache) > 48:
+                            cache.popitem(last=False)
+                    else:
+                        fallback_lines += 1
+                pcm = decode_speech(ffmpeg, clip)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                missing_lines += 1
+                continue
             if len(pcm) > available * 2:
                 tempo = min(2, len(pcm) / (available * 2))
                 pcm = decode_speech(ffmpeg, clip, tempo)
@@ -158,7 +199,7 @@ async def narration(cues, temp, ffmpeg, stop, cache):
             pcm = pcm[:available * 2]
             output.writeframesraw(pcm)
             cursor = start_frame + len(pcm) // 2
-    return voice_path if cursor else None
+    return (voice_path if cursor else None), fallback_lines, missing_lines
 
 
 def render(ffmpeg, source, voice, destination, duration):

@@ -78,6 +78,7 @@ class DubSession:
         self.ready = False
         self.ended = False
         self.error = None
+        self.speech_warning = None
         Thread(target=self.run, daemon=True).start()
         Thread(target=self.expire, daemon=True).start()
 
@@ -95,6 +96,7 @@ class DubSession:
                 first_part_time = None
                 number = 0
                 speech_cache = OrderedDict()
+                speech_connection = {}
                 try:
                     while not self.stop.is_set():
                         source = root / 'source.mp4'
@@ -105,13 +107,15 @@ class DubSession:
                         if duration < .2 or self.stop.is_set():
                             break
                         cues = recognize(source, self.ffmpeg, self.tesseract, self.stop)
-                        voice = asyncio.run(narration(cues, root, self.ffmpeg, self.stop, speech_cache)) if cues else None
+                        voice, fallback, missing = asyncio.run(
+                            narration(cues, root, self.ffmpeg, self.stop, speech_cache, speech_connection)
+                        ) if cues else (None, 0, 0)
                         if self.stop.is_set():
                             break
                         segment = root / f'{number}.ts'
                         render(self.ffmpeg, source, voice, segment, duration)
                         source.unlink(missing_ok=True)
-                        (root / 'line.mp3').unlink(missing_ok=True)
+                        (root / 'line.audio').unlink(missing_ok=True)
                         (root / 'narration.wav').unlink(missing_ok=True)
                         # Prepare two segments immediately, then pace the rolling window.
                         if first_part_time is not None:
@@ -119,6 +123,12 @@ class DubSession:
                             if self.stop.wait(max(0, delay)):
                                 break
                         with self.lock:
+                            if missing:
+                                self.speech_warning = 'Dịch vụ giọng đọc bị gián đoạn, một số câu không có tiếng Việt.'
+                            elif fallback:
+                                self.speech_warning = 'Một số câu dùng giọng Linh dự phòng khi Nam Minh mất kết nối.'
+                            else:
+                                self.speech_warning = None
                             self.parts.append((number, duration, segment))
                             self.ready = len(self.parts) >= 2
                             if len(self.parts) > WINDOW_SIZE:
@@ -152,6 +162,7 @@ class DubSession:
                 import json
                 return 200, 'application/json', json.dumps({
                     'ready': self.ready, 'ended': self.ended, 'error': self.error,
+                    'warning': self.speech_warning,
                     'duration': self.duration, 'start': self.start,
                     'windowStart': self.start + (self.parts[0][0] if self.parts else 0) * SEGMENT_SECONDS,
                     'segmentSeconds': SEGMENT_SECONDS,
