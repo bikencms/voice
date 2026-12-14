@@ -2,6 +2,7 @@
 const voice=q('#voice'),toggle=q('#talk'),speed=q('#speed'),heard=q('#heard'),audio=new Audio();
 const sayStatus=t=>heard.textContent=t;
 let enabled=false,worker,busy=false,last='',generation=0,serial=0,volume,source,ocrBlocked=false;
+let lastFrame=-1;
 const synth=window.speechSynthesis;
 const browserVoices=()=>synth?.getVoices()||[];
 function preference(key,value){
@@ -32,7 +33,7 @@ function stop(){
  serial++;audio.pause();synth?.cancel();restore();
  if(source){URL.revokeObjectURL(source);source=null}
 }
-function reset(){generation++;last='';stop()}
+function reset(){generation++;last='';lastFrame=-1;stop()}
 voice.onchange=()=>{preference('cineVoice',voice.value);reset()};
 let request=0;
 async function speak(text,fallback=false){
@@ -44,7 +45,7 @@ async function speak(text,fallback=false){
  if(!voice.value)throw Error();
  if(!fallback&&['HoaiMy','NamMinh'].includes(voice.value)){
  const controller=new AbortController();
- const timeout=setTimeout(()=>controller.abort(),3500);
+ const timeout=setTimeout(()=>controller.abort(),10000);
  const blob=await (async()=>{
   try{
    const res=await fetch('/speech',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({voice:voice.value,text}),signal:controller.signal});
@@ -68,10 +69,10 @@ async function speak(text,fallback=false){
  restore();sayStatus('Không phát được giọng này. Kiểm tra kết nối hoặc chọn giọng khác.')}
 }
 q('#sample').onclick=()=>{if(!v.paused)v.pause();setTimeout(()=>speak('Xin chào, đây là giọng thuyết minh bạn đã chọn.'),100)};
-for(const event of ['pause','seeking','emptied','waiting'])v.addEventListener(event,reset);
+for(const event of ['pause','seeking','emptied'])v.addEventListener(event,reset);
 v.addEventListener('emptied',()=>{
  ocrBlocked=false;
- canvas.width=canvas.width; // Reset the canvas origin after a source change.
+ canvas.height=0; // Reset the canvas origin after a source change.
  if(enabled)sayStatus('Phát phim để đọc phụ đề.');
 });
 toggle.onclick=()=>{
@@ -80,7 +81,7 @@ toggle.onclick=()=>{
  ocrBlocked=false;
  sayStatus(enabled?'Phát phim để đọc phụ đề.':'');
 };
-const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=152;
+const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=0;
 const ctx=canvas.getContext('2d',{willReadFrequently:true});
 const key=t=>t.toLocaleLowerCase('vi').normalize('NFC').replace(/[^\p{L}\p{N}]/gu,'');
 function readText(text){
@@ -99,28 +100,44 @@ setInterval(async()=>{
   readText(Array.from(track.activeCues||[],cue=>cue.getCueAsHTML?cue.getCueAsHTML().textContent:cue.text||'').join(' '));
   return;
  }
- if(busy||ocrBlocked||!v.videoWidth)return;
+ if(busy||ocrBlocked||!v.videoWidth||v.currentTime===lastFrame)return;
+ lastFrame=v.currentTime;
  busy=true;const id=generation;
  try{
- ctx.drawImage(v,0,v.videoHeight*.797,v.videoWidth,v.videoHeight*.18,0,0,1600,152);
- const frame=ctx.getImageData(0,0,1600,152),d=frame.data;
- let white=0;
+ // Keep the complete lower part of the frame, including both lines of a subtitle.
+ const top=Math.floor(v.videoHeight*.60),cropHeight=v.videoHeight-top;
+ const height=Math.max(1,Math.round(cropHeight*canvas.width/v.videoWidth));
+ if(canvas.height!==height)canvas.height=height;
+ ctx.drawImage(v,0,top,v.videoWidth,cropHeight,0,0,canvas.width,height);
+ const frame=ctx.getImageData(0,0,canvas.width,height),d=frame.data;
+ let bright=0;
  for(let i=0;i<d.length;i+=4){
- const isWhite=Math.min(d[i],d[i+1],d[i+2])>217;
- if(isWhite)white++;
- d[i]=d[i+1]=d[i+2]=isWhite?0:255
+  const r=d[i],g=d[i+1],b=d[i+2];
+  const white=Math.min(r,g,b)>=190;
+  const yellow=r>=195&&g>=175&&b+35<g;
+  if(white||yellow)bright++;
+  d[i]=d[i+1]=d[i+2]=white||yellow?0:255;
  }
- if(white<270){last='';return}
+ if(bright<128){
+  if(!last)sayStatus('Đang tìm phụ đề tiếng Việt trong video…');
+  return;
+ }
  ctx.putImageData(frame,0,0);
  if(!worker){
   sayStatus('Đang tải bộ nhận dạng tiếng Việt…');
-  worker=await Tesseract.createWorker('vie',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/vie@1.0.0/4.0.0_best_int'});
-  await worker.setParameters({tessedit_pageseg_mode:'6'});
-  if(id===generation)sayStatus('Đang nhận dạng phụ đề…');
+  const nextWorker=await Tesseract.createWorker('vie',1,{
+   workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
+   langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/vie@1.0.0/4.0.0_best_int'
+  });
+  try{await nextWorker.setParameters({tessedit_pageseg_mode:'11'})}
+  catch(error){await nextWorker.terminate();throw error}
+  worker=nextWorker;
  }
  if(id!==generation||selectedTrack())return;
  const {data}=await worker.recognize(canvas);
- if(id===generation&&!selectedTrack()&&data.confidence>=45)readText(data.text);
+ if(id!==generation||selectedTrack())return;
+ if(data.confidence>=45&&key(data.text).length>=2)readText(data.text);
+ else if(!last)sayStatus('Đang tìm phụ đề tiếng Việt trong video…');
  }catch(e){
  if(id!==generation)return;
  ocrBlocked=true;
