@@ -129,14 +129,18 @@ async def narration(cues, temp, ffmpeg, stop, cache, connection):
     return (voice_path if cursor else None), missing_lines
 
 
-def render(ffmpeg, source, voice, destination, duration):
+def render(ffmpeg, source, voice, destination, duration, audio_only=False):
     command = [ffmpeg, '-v', 'error', '-nostdin', '-i', str(source)]
     if voice:
         command += ['-i', str(voice), '-filter_complex', MIX, '-map', '[audio]']
     else:
         command += ['-map', '0:a:0']
+        if audio_only:
+            command += ['-af', 'apad']
+    video = [] if audio_only else ['-map', '0:v:0', '-c:v', 'copy']
+    container = ['-movflags', '+faststart'] if audio_only else ['-f', 'mpegts']
     subprocess.run([
-        *command, '-map', '0:v:0', '-c:v', 'copy',
+        *command, *video,
         '-t', str(duration), '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '64k',
-        '-f', 'mpegts', str(destination),
+        *container, str(destination),
     ], check=True, timeout=60)

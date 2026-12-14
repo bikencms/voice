@@ -9,6 +9,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 
 from dub_audio import episode_sources
+from dub_cache import AudioCache
 from dubbed_stream import DubSession, prerequisites
 
 root=Path(__file__).resolve().parent
@@ -17,12 +18,29 @@ class Player(BaseHTTPRequestHandler):
     session_lock=Lock()
 
     def reply(self,status,mime,data):
+        content_range=None
+        if status==200 and mime=='video/mp2t':
+            size=len(data)
+            requested=self.headers.get('Range','')
+            match=re.fullmatch(r'bytes=(\d{0,18})-(\d{0,18})',requested)
+            if match and (match[1] or match[2]):
+                first=int(match[1]) if match[1] else max(0,size-int(match[2]))
+                last=min(int(match[2]),size-1) if match[1] and match[2] else size-1
+                if first>last:
+                    status,data,content_range=416,b'',f'bytes */{size}'
+                else:
+                    status,data,content_range=206,data[first:last+1],f'bytes {first}-{last}/{size}'
         self.send_response(status)
         self.send_header('Content-Type',mime)
         self.send_header('Content-Length',str(len(data)))
         self.send_header('Cache-Control','no-store')
+        if mime=='video/mp2t':
+            self.send_header('Accept-Ranges','bytes')
+        if content_range:
+            self.send_header('Content-Range',content_range)
         self.end_headers()
-        self.wfile.write(data)
+        if self.command!='HEAD':
+            self.wfile.write(data)
 
     def json_reply(self,status,data):
         self.reply(status,'application/json',json.dumps(data).encode())
@@ -110,6 +128,16 @@ class Player(BaseHTTPRequestHandler):
             return
         if route=='/dub/current':
             return self.json_reply(200,self.session_state())
+        if route=='/dub/prepared':
+            try:
+                prepared={}
+                for episode,source in episode_sources(root/'video.csv'):
+                    seconds,duration=AudioCache(episode,source).coverage()
+                    if seconds:
+                        prepared[episode]={'seconds':seconds,'duration':duration}
+                return self.json_reply(200,prepared)
+            except (OSError,ValueError,KeyError):
+                return self.json_reply(500,{'error':'Không đọc được dữ liệu âm thanh đã chuẩn bị.'})
         if route=='/dub/episodes':
             try:
                 return self.json_reply(200,[number for number,_ in episode_sources(root/'video.csv')])
@@ -135,6 +163,8 @@ class Player(BaseHTTPRequestHandler):
         except (OSError,ValueError,csv.Error):
             return self.send_error(500)
         self.reply(200,mime,data)
+
+    do_HEAD=do_GET
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--quiet',action='store_true')

@@ -108,14 +108,25 @@ async function pollDub(token){
    const stream='/dub/'+token+'/index.m3u8';
    dubURL.value=new URL(stream,location.href).href;q('#dub-external').hidden=false;
    if(window.Hls?.isSupported()){
-    hls=new Hls({liveSyncDurationCount:2,liveMaxLatencyDurationCount:5});
-    hls.on(Hls.Events.FRAG_CHANGED,(_,event)=>{
+    const engine=hls=new Hls({liveSyncDurationCount:2,liveMaxLatencyDurationCount:5});
+    let recovered=false;
+    engine.on(Hls.Events.FRAG_BUFFERED,()=>{recovered=false});
+    engine.on(Hls.Events.FRAG_CHANGED,(_,event)=>{
      const frag=event.frag;
      if(typeof frag.sn==='number')dubOffset=state.start+frag.sn*state.segmentSeconds-frag.start;
      updateDubTime();
     });
-    hls.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal)fail('Luồng gián đoạn. Hãy dừng phiên và chọn lại tập.')});
-    hls.loadSource(stream);hls.attachMedia(v);
+    engine.on(Hls.Events.ERROR,(_,error)=>{
+     if(!error.fatal||hls!==engine)return;
+     if(!recovered&&error.type===Hls.ErrorTypes.NETWORK_ERROR){
+      recovered=true;msg('Đang kết nối lại luồng video…');engine.startLoad();return;
+     }
+     if(!recovered&&error.type===Hls.ErrorTypes.MEDIA_ERROR){
+      recovered=true;msg('Đang khôi phục phát video…');engine.recoverMediaError();return;
+     }
+     fail('Luồng gián đoạn. Hãy dừng phiên và chọn lại tập.');
+    });
+    engine.loadSource(stream);engine.attachMedia(v);
    }else{
     dubOffset=state.windowStart;
     v.src=stream;
@@ -125,6 +136,7 @@ async function pollDub(token){
   dubFailed=Boolean(state.error);
   dubStatus.textContent=state.error||(state.waitingForVoice
    ?'Đang chờ Nam Minh. Video sẽ tự phát tiếp khi đoạn kế tiếp sẵn sàng.'
+   :state.cachedSegments?'Đang dùng âm thanh Nam Minh đã chuẩn bị.'
    :state.ready?'':'Đang tạo bộ đệm thuyết minh Nam Minh…');
   if(!state.ended&&!state.error)dubTimer=setTimeout(()=>pollDub(token),1500);
  }catch{
@@ -189,6 +201,18 @@ function render(data){
  episodes=items;q('#grid').replaceChildren();q('#count').textContent=episodes.length+' tập';
  episodes.forEach(([n],i)=>{let b=document.createElement('button');b.textContent=n.padStart(2,'0');b.onclick=()=>choose(i);q('#grid').append(b)});selectEpisode(0)
 }
+async function showPreparedEpisodes(){
+ try{
+  const prepared=await dubRequest('prepared');
+  episodes.forEach(([number],index)=>{
+   const audio=prepared[Number(number)];
+   if(!audio)return;
+   const button=q('#grid').children[index];
+   button.title=audio.seconds>=audio.duration-.15?'Đã chuẩn bị âm thanh Nam Minh'
+    :'Đã chuẩn bị '+Math.floor(audio.seconds/60)+' phút âm thanh';
+  });
+ }catch{}
+}
 function showLanAccess(){
  q('#player-layout').style.display='none';
  q('#lan-access').hidden=false;
@@ -219,6 +243,7 @@ if(location.protocol==='https:'){
   const current=await dubRequest('current');
   workerAvailable=true;
   q('#dub-controls').hidden=false;
+  showPreparedEpisodes();
   if(current.session){attachDub(current);pollDub(dubToken)}
   else changeDub(index);
  }catch{

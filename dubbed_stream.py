@@ -12,9 +12,9 @@ from threading import Event, Lock, Thread
 from time import monotonic
 
 from dub_audio import narration, render
+from dub_cache import AudioCache, SEGMENT_SECONDS, mux_prepared
 from dub_subtitles import align_dialogue, read_captions
 
-SEGMENT_SECONDS = 12
 WINDOW_SIZE = 8
 IDLE_SECONDS = 90
 
@@ -70,6 +70,7 @@ class DubSession:
         self.start = start
         self.duration = None
         self.url = url
+        self.audio_cache = AudioCache(episode, url)
         self.ffmpeg = ffmpeg
         self.tesseract = tesseract
         self.stop = Event()
@@ -82,6 +83,7 @@ class DubSession:
         self.error = None
         self.waiting_for_voice = False
         self.spoken_segments = 0
+        self.cached_segments = 0
         Thread(target=self.run, daemon=True).start()
         Thread(target=self.expire, daemon=True).start()
 
@@ -115,7 +117,9 @@ class DubSession:
                         if not last:
                             next_source = root / f'source-{number + 1}.mp4'
                             pending = ingest.submit(capture, self.ffmpeg, self.url, next_position, next_source)
-                        cues = read_captions(source, self.ffmpeg, self.tesseract, self.stop)
+                        position = self.start + number * SEGMENT_SECONDS
+                        cached = self.audio_cache.slices(position, duration)
+                        cues = [] if cached else read_captions(source, self.ffmpeg, self.tesseract, self.stop)
                         if cues and not self.stop.is_set():
                             cues = align_dialogue(source, cues, self.ffmpeg, duration)
                         voice = None
@@ -133,7 +137,10 @@ class DubSession:
                         if self.stop.is_set():
                             break
                         segment = root / f'{number}.ts'
-                        render(self.ffmpeg, source, voice, segment, duration)
+                        if cached:
+                            mux_prepared(self.ffmpeg, source, cached, segment, duration)
+                        else:
+                            render(self.ffmpeg, source, voice, segment, duration)
                         source.unlink(missing_ok=True)
                         (root / 'line.audio').unlink(missing_ok=True)
                         (root / 'narration.wav').unlink(missing_ok=True)
@@ -145,7 +152,8 @@ class DubSession:
                         with self.lock:
                             self.waiting_for_voice = False
                             self.parts.append((number, duration, segment))
-                            self.ready = len(self.parts) >= 2 or last
+                            self.ready = self.ready or bool(cached) or len(self.parts) >= 2 or last
+                            self.cached_segments += bool(cached)
                             self.spoken_segments += bool(voice)
                             if len(self.parts) > WINDOW_SIZE:
                                 self.parts.popleft()[2].unlink(missing_ok=True)
@@ -181,6 +189,7 @@ class DubSession:
                     'ready': self.ready, 'ended': self.ended, 'error': self.error,
                     'waitingForVoice': self.waiting_for_voice,
                     'spokenSegments': self.spoken_segments,
+                    'cachedSegments': self.cached_segments,
                     'duration': self.duration, 'start': self.start,
                     'windowStart': self.start + (self.parts[0][0] if self.parts else 0) * SEGMENT_SECONDS,
                     'segmentSeconds': SEGMENT_SECONDS,

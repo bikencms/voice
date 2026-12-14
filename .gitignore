@@ -2,3 +2,4 @@
 /dist/episodes.json
 /api/__pycache__/
 .vercel/
+/.cinevoice-audio/
