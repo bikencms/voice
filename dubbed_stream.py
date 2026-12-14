@@ -1,6 +1,7 @@
 """Serve a rolling HLS playlist with Nam Minh mixed into the original audio."""
 import asyncio
 from collections import OrderedDict, deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import secrets
@@ -10,7 +11,8 @@ from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
 from time import monotonic
 
-from dub_audio import narration, recognize, render
+from dub_audio import narration, render
+from dub_subtitles import align_dialogue, read_captions
 
 SEGMENT_SECONDS = 12
 WINDOW_SIZE = 8
@@ -54,7 +56,7 @@ def capture(ffmpeg, url, seek, destination):
         '-crf', '22',
         '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '64k',
         '-progress', 'pipe:1', str(destination),
-    ], capture_output=True, text=True, check=True, timeout=90)
+    ], capture_output=True, text=True, check=True, timeout=45)
     times = re.findall(r'^out_time_us=(\d+)$', result.stdout, re.MULTILINE)
     match = re.search(r'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)', result.stderr)
     total = sum(float(value) * scale for value, scale in zip(match.groups(), (3600, 60, 1))) if match else None
@@ -78,7 +80,7 @@ class DubSession:
         self.ready = False
         self.ended = False
         self.error = None
-        self.speech_warning = None
+        self.waiting_for_voice = False
         self.spoken_segments = 0
         Thread(target=self.run, daemon=True).start()
         Thread(target=self.expire, daemon=True).start()
@@ -92,25 +94,42 @@ class DubSession:
 
     def run(self):
         try:
-            with TemporaryDirectory(prefix='cinevoice-hls-') as directory:
+            with TemporaryDirectory(prefix='cinevoice-hls-') as directory, ThreadPoolExecutor(max_workers=1) as ingest:
                 root = Path(directory)
                 first_part_time = None
                 number = 0
                 speech_cache = OrderedDict()
                 speech_connection = {}
                 try:
+                    source = root / 'source-0.mp4'
+                    pending = ingest.submit(capture, self.ffmpeg, self.url, self.start, source)
                     while not self.stop.is_set():
-                        source = root / 'source.mp4'
-                        duration, total = capture(self.ffmpeg, self.url, self.start + number * SEGMENT_SECONDS, source)
+                        duration, total = pending.result()
                         with self.lock:
                             if total:
                                 self.duration = total
                         if duration < .2 or self.stop.is_set():
                             break
-                        cues = recognize(source, self.ffmpeg, self.tesseract, self.stop)
-                        voice, fallback, missing = asyncio.run(
-                            narration(cues, root, self.ffmpeg, self.stop, speech_cache, speech_connection)
-                        ) if cues else (None, 0, 0)
+                        next_position = self.start + (number + 1) * SEGMENT_SECONDS
+                        last = duration < SEGMENT_SECONDS - .15 or (total and next_position >= total - .1)
+                        if not last:
+                            next_source = root / f'source-{number + 1}.mp4'
+                            pending = ingest.submit(capture, self.ffmpeg, self.url, next_position, next_source)
+                        cues = read_captions(source, self.ffmpeg, self.tesseract, self.stop)
+                        if cues and not self.stop.is_set():
+                            cues = align_dialogue(source, cues, self.ffmpeg, duration)
+                        voice = None
+                        while cues and not self.stop.is_set():
+                            voice, missing = asyncio.run(narration(
+                                cues, root, self.ffmpeg, self.stop, speech_cache, speech_connection,
+                            ))
+                            if not missing:
+                                break
+                            with self.lock:
+                                self.waiting_for_voice = True
+                            # Retry the failed lines; keep successful Nam Minh audio in the session cache.
+                            speech_connection['retry_at'] = min(speech_connection.get('retry_at', 0), monotonic() + 2)
+                            self.stop.wait(2)
                         if self.stop.is_set():
                             break
                         segment = root / f'{number}.ts'
@@ -118,28 +137,24 @@ class DubSession:
                         source.unlink(missing_ok=True)
                         (root / 'line.audio').unlink(missing_ok=True)
                         (root / 'narration.wav').unlink(missing_ok=True)
-                        # Prepare two segments immediately, then pace the rolling window.
+                        # Prepare three segments immediately, then pace the rolling window.
                         if first_part_time is not None:
-                            delay = first_part_time + (number - 1) * SEGMENT_SECONDS - monotonic()
+                            delay = first_part_time + (number - 2) * SEGMENT_SECONDS - monotonic()
                             if self.stop.wait(max(0, delay)):
                                 break
                         with self.lock:
-                            if missing:
-                                self.speech_warning = 'Dịch vụ giọng đọc bị gián đoạn, một số câu không có tiếng Việt.'
-                            elif fallback:
-                                self.speech_warning = 'Một số câu dùng giọng dự phòng khi Nam Minh mất kết nối.'
-                            else:
-                                self.speech_warning = None
+                            self.waiting_for_voice = False
                             self.parts.append((number, duration, segment))
-                            self.ready = True
+                            self.ready = len(self.parts) >= 2 or last
                             self.spoken_segments += bool(voice)
                             if len(self.parts) > WINDOW_SIZE:
                                 self.parts.popleft()[2].unlink(missing_ok=True)
                         if first_part_time is None:
                             first_part_time = monotonic()
                         number += 1
-                        if duration < SEGMENT_SECONDS - .15:
+                        if last:
                             break
+                        source = next_source
                 except Exception as error:
                     print(f'Lỗi phiên HLS {self.token[:6]}: {error}', flush=True)
                     with self.lock:
@@ -164,7 +179,7 @@ class DubSession:
                 import json
                 return 200, 'application/json', json.dumps({
                     'ready': self.ready, 'ended': self.ended, 'error': self.error,
-                    'warning': self.speech_warning,
+                    'waitingForVoice': self.waiting_for_voice,
                     'spokenSegments': self.spoken_segments,
                     'duration': self.duration, 'start': self.start,
                     'windowStart': self.start + (self.parts[0][0] if self.parts else 0) * SEGMENT_SECONDS,

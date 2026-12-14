@@ -10,7 +10,7 @@ VOICES = {'HoaiMy': 'vi-VN-HoaiMyNeural', 'NamMinh': 'vi-VN-NamMinhNeural'}
 logger = logging.getLogger(__name__)
 
 
-async def synthesize(text, preferred):
+async def synthesize(text, preferred, strict=False):
     alternate = 'HoaiMy' if preferred == 'NamMinh' else 'NamMinh'
 
     async def render(voice):
@@ -18,7 +18,8 @@ async def synthesize(text, preferred):
         return b''.join([chunk['data'] async for chunk in stream.stream()
                          if chunk['type'] == 'audio'])
 
-    for index, voice in enumerate((preferred, preferred, alternate)):
+    candidates = (preferred, preferred) if strict else (preferred, preferred, alternate)
+    for index, voice in enumerate(candidates):
         try:
             audio = await asyncio.wait_for(render(voice), timeout=3.8)
             if audio:
@@ -44,7 +45,7 @@ def speech():
     text = ' '.join(text.split())
     if not any(char.isalnum() for char in text):
         abort(400)
-    audio, speaker = asyncio.run(synthesize(text, voice))
+    audio, speaker = asyncio.run(synthesize(text, voice, strict=data.get('strict') is True))
     if not audio:
         return Response(status=503, headers={'Retry-After': '2', 'Cache-Control': 'no-store'})
     return Response(audio, mimetype='audio/mpeg',
