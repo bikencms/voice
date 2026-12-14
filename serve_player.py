@@ -95,6 +95,12 @@ class Player(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def do_GET(self):
         route=urlsplit(self.path).path
+        if route in ('/dub','/player','/player/'):
+            self.send_response(302)
+            self.send_header('Location','/player/index.html')
+            self.send_header('Content-Length','0')
+            self.end_headers()
+            return
         if route=='/dub/current':
             return self.json_reply(200,self.session_state())
         if route=='/dub/episodes':
@@ -113,8 +119,8 @@ class Player(BaseHTTPRequestHandler):
                 with (root/'video.csv').open(encoding='utf-8-sig',newline='') as f:
                     data=json.dumps(list(csv.DictReader(f))).encode()
                 mime='application/json'
-            elif route in ('/','/dub','/hls.min.js','/voice.js','/tesseract.min.js'):
-                file={'/':'index.html','/dub':'dub.html'}.get(route,route[1:])
+            elif route.removeprefix('/player') in ('/index.html','/hls.min.js','/voice.js','/tesseract.min.js') or route=='/':
+                file='index.html' if route=='/' else route.rsplit('/',1)[-1]
                 data=(root/'player'/file).read_bytes()
                 mime='text/html; charset=utf-8' if file.endswith('.html') else 'application/javascript'
             else:
@@ -131,7 +137,7 @@ if __name__=='__main__':
     url='http://127.0.0.1:8765/'
     print(url,flush=True)
     if args.lan:
-        print('Trên TV mở http://<IP-của-máy-này>:8765/dub',flush=True)
+        print('Trên TV mở http://<IP-của-máy-này>:8765/player/index.html',flush=True)
     if not args.quiet:
         webbrowser.open(url)
     try:
