@@ -2,11 +2,12 @@
 <title>CineVoice · Xem phim</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 18% 0%,#182b30,transparent 55%),#0b1015;color:#f4f8fa;font:15px Arial,sans-serif;min-height:100vh}main{width:min(1300px,93%);margin:auto}header,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:82px;border-bottom:1px solid #ffffff18}strong{font-size:23px;letter-spacing:-1px}i{color:#63edc3;font-style:normal}button,select{border:1px solid #ffffff20;background:#1c252e;color:inherit;border-radius:10px;padding:12px;font:inherit;cursor:pointer}button:hover{border-color:#63edc3}.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;margin-top:32px}video{width:100%;aspect-ratio:16/9;background:#000;border-radius:16px;display:block}aside{background:#121a22;padding:22px;border-radius:16px;border:1px solid #ffffff12;align-self:start}h2{font-size:19px;margin:0}#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:24px}#grid button{padding:15px 0}.active,#next{background:#63edc3;color:#09271e;font-weight:bold}footer{margin:22px 0;flex-wrap:wrap}h1{margin:6px 0;font-size:30px}small,#status{color:#a8b8c5;font-size:14px}button:disabled{opacity:.4}#error{color:#ffb6a9}select{max-width:50vw}@media(max-width:850px){.layout{grid-template-columns:1fr;margin:16px 0}header{height:68px}aside{padding:16px}}
+#screen:fullscreen video{width:100%;height:100%;object-fit:contain;border-radius:0}
 </style>
 <main><header><strong><i>▶</i> CineVoice</strong><button onclick="location.reload()">↻ Đọc lại CSV</button></header>
-<div class="layout"><section><video controls playsinline preload="auto"></video>
+<div class="layout"><section><div id="screen" style="background:#000;border-radius:16px"><video controls playsinline preload="auto"></video></div>
 <footer><div><small id="label"></small><h1></h1></div><div><button id="prev">‹ Trước</button> <button id="next">Tập tiếp ›</button></div></footer>
-<div class="bar"><span id="status">Đang đọc video.csv…</span><select aria-label="Nguồn phát"></select></div><p id="error" role="alert"></p><details open style="background:#131f29;padding:16px;border-radius:14px">
+<div class="bar"><span id="status">Đang đọc video.csv…</span><button id="fullscreen" hidden>Toàn màn hình trong trang</button><select aria-label="Nguồn phát"></select></div><p id="error" role="alert"></p><details open style="background:#131f29;padding:16px;border-radius:14px">
 <summary style="cursor:pointer;color:#63edc3;font-weight:bold">Thuyết minh AI</summary>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:center">
 <button id="talk" aria-pressed="false">Bật thuyết minh</button>
@@ -16,16 +17,34 @@
 <aside><div class="bar"><h2>Danh sách tập</h2><small id="count"></small></div><div id="grid"></div></aside></div></main>
 <script src="./hls.min.js"></script><script>
 const q=s=>document.querySelector(s),v=q('video'),sel=q('select'),msg=t=>q('#status').textContent=t;
-let episodes=[],index=0,hls;
+let episodes=[],index=0,hls,retryNative;
+const screen=q('#screen'),fullscreen=q('#fullscreen');
+if(document.fullscreenEnabled&&screen.requestFullscreen){
+ fullscreen.hidden=false;
+ fullscreen.onclick=()=>screen.requestFullscreen().catch(()=>msg('Trình duyệt không mở được toàn màn hình trong trang.'));
+}
+function startPlayback(){
+ v.play()?.catch(e=>{if(e.name==='NotAllowedError')msg('Nhấn ▶ để phát')})
+}
 function fail(t){msg('Không thể phát');q('#error').textContent=t}
 function load(play){
- hls?.destroy();hls=null;v.pause();v.removeAttribute('src');v.replaceChildren();v.load();
+ retryNative=null;
+ hls?.destroy();hls=null;v.pause();v.removeAttribute('src');v.removeAttribute('crossorigin');v.replaceChildren();v.load();
  q('#error').textContent='';msg('Đang kết nối…');
  const r=episodes[index][1][sel.selectedIndex];
  if(/m3u8/i.test(r.Loai+r.Video)&&window.Hls?.isSupported()){
  hls=new Hls();hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)fail(d.details+' · Kiểm tra nguồn phát hoặc chọn tập khác.')});hls.loadSource(r.Video);hls.attachMedia(v)
- }else v.src=r.Video;
- if(play)v.play().catch(e=>{if(e.name==='NotAllowedError')msg('Nhấn ▶ để phát')})
+ }else{
+  v.crossOrigin='anonymous';
+  retryNative=()=>{
+   const resume=play||!v.paused;
+   v.removeAttribute('crossorigin');
+   v.src=r.Video;
+   if(resume)startPlayback();
+  };
+  v.src=r.Video;
+ }
+ if(play)startPlayback()
 }
 function choose(i,play=true){
  index=i;let [num,rows]=episodes[i];q('h1').textContent=rows[0].Phim;q('#label').textContent='TẬP '+num;
@@ -35,7 +54,16 @@ function choose(i,play=true){
 }
 sel.onchange=()=>load(true);q('#prev').onclick=()=>choose(index-1);q('#next').onclick=()=>choose(index+1);
 v.onended=()=>{if(index+1<episodes.length)choose(index+1)};
-v.onloadeddata=()=>msg(v.videoHeight+'p · Sẵn sàng');v.onplaying=()=>msg('Đang phát · '+v.videoHeight+'p');v.onpause=()=>{if(v.readyState>=2)msg('Tạm dừng')};v.onerror=()=>fail(v.error?.message||'Lỗi video');
+v.onloadeddata=()=>{retryNative=null;msg(v.videoHeight+'p · Sẵn sàng')};v.onplaying=()=>msg('Đang phát · '+v.videoHeight+'p');v.onpause=()=>{if(v.readyState>=2)msg('Tạm dừng')};
+v.onerror=()=>{
+ if(retryNative&&(v.error?.code===2||v.error?.code===4)){
+  const retry=retryNative;
+  retryNative=null;
+  retry();
+  return;
+ }
+ fail(v.error?.message||'Lỗi video');
+};
 const localFile=location.protocol==='file:';
 function parseCSV(text){
  const rows=[];let row=[],field='',quoted=false;
