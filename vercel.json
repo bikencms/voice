@@ -1,1 +1,5 @@
-{"framework":null,"outputDirectory":"dist","buildCommand":""}
+{
+  "framework": null,
+  "buildCommand": "node build-vercel.cjs",
+  "outputDirectory": "dist"
+}

@@ -1,0 +1,4 @@
+/dist/player/
+/dist/episodes.json
+/api/__pycache__/
+.vercel/
