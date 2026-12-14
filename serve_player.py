@@ -2,6 +2,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import argparse,csv,json,re,webbrowser
 from ipaddress import ip_address
+import os
+import subprocess
+import sys
 from threading import Lock
 from urllib.parse import urlsplit
 
@@ -138,6 +141,9 @@ if __name__=='__main__':
     parser.add_argument('--lan',action='store_true',help='Cho phép TV cùng mạng truy cập máy chủ.')
     args=parser.parse_args()
     server=ThreadingHTTPServer(('0.0.0.0' if args.lan else '127.0.0.1',8765),Player)
+    if args.lan and sys.platform=='darwin':
+        # Keep the processing host awake while allowing the display to sleep.
+        subprocess.Popen(['/usr/bin/caffeinate','-i','-w',str(os.getpid())],start_new_session=True)
     url='http://127.0.0.1:8765/'
     print(url,flush=True)
     if args.lan:
