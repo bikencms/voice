@@ -12,8 +12,8 @@ from time import monotonic
 
 from dub_audio import narration, recognize, render
 
-SEGMENT_SECONDS = 16
-WINDOW_SIZE = 6
+SEGMENT_SECONDS = 12
+WINDOW_SIZE = 8
 IDLE_SECONDS = 90
 
 
@@ -79,6 +79,7 @@ class DubSession:
         self.ended = False
         self.error = None
         self.speech_warning = None
+        self.spoken_segments = 0
         Thread(target=self.run, daemon=True).start()
         Thread(target=self.expire, daemon=True).start()
 
@@ -126,11 +127,12 @@ class DubSession:
                             if missing:
                                 self.speech_warning = 'Dịch vụ giọng đọc bị gián đoạn, một số câu không có tiếng Việt.'
                             elif fallback:
-                                self.speech_warning = 'Một số câu dùng giọng Linh dự phòng khi Nam Minh mất kết nối.'
+                                self.speech_warning = 'Một số câu dùng giọng dự phòng khi Nam Minh mất kết nối.'
                             else:
                                 self.speech_warning = None
                             self.parts.append((number, duration, segment))
-                            self.ready = len(self.parts) >= 2
+                            self.ready = True
+                            self.spoken_segments += bool(voice)
                             if len(self.parts) > WINDOW_SIZE:
                                 self.parts.popleft()[2].unlink(missing_ok=True)
                         if first_part_time is None:
@@ -163,6 +165,7 @@ class DubSession:
                 return 200, 'application/json', json.dumps({
                     'ready': self.ready, 'ended': self.ended, 'error': self.error,
                     'warning': self.speech_warning,
+                    'spokenSegments': self.spoken_segments,
                     'duration': self.duration, 'start': self.start,
                     'windowStart': self.start + (self.parts[0][0] if self.parts else 0) * SEGMENT_SECONDS,
                     'segmentSeconds': SEGMENT_SECONDS,

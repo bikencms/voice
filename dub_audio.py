@@ -117,7 +117,7 @@ def hosted_speech(text):
         audio = response.read(2_000_000)
         if response.headers.get_content_type() != 'audio/mpeg' or not audio:
             raise RuntimeError('API không trả âm thanh Nam Minh.')
-        return audio
+        return audio, response.headers.get('X-CineVoice-Voice') or 'NamMinh'
 
 
 async def synthesize(text, target, connection):
@@ -126,13 +126,14 @@ async def synthesize(text, target, connection):
     if monotonic() >= connection.get('retry_at', 0):
         try:
             speech = edge_tts.Communicate(text, VOICE, rate='+10%')
-            await asyncio.wait_for(speech.save(str(target)), 8)
+            await asyncio.wait_for(speech.save(str(target)), 5)
             return 'NamMinh'
         except Exception:
             connection['retry_at'] = monotonic() + 60
     try:
-        target.write_bytes(await asyncio.to_thread(hosted_speech, text))
-        return 'NamMinh'
+        audio, speaker = await asyncio.to_thread(hosted_speech, text)
+        target.write_bytes(audio)
+        return speaker
     except (OSError, RuntimeError):
         say = shutil.which('say')
         if not say:
@@ -166,6 +167,33 @@ async def narration(cues, temp, ffmpeg, stop, cache, connection):
     clip = temp / 'line.audio'
     cursor = 0
     fallback_lines = missing_lines = 0
+    limiter = asyncio.Semaphore(3)
+
+    async def prepare(index, text):
+        async with limiter:
+            if stop.is_set():
+                return None
+            if text in cache:
+                cache.move_to_end(text)
+                return cache[text], 'NamMinh'
+            piece = temp / f'voice-{index}.audio'
+            try:
+                speaker = await synthesize(text, piece, connection)
+                audio = piece.read_bytes()
+                if speaker == 'NamMinh':
+                    cache[text] = audio
+                    if len(cache) > 48:
+                        cache.popitem(last=False)
+                return audio, speaker
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                return None
+            finally:
+                piece.unlink(missing_ok=True)
+
+    texts = dict.fromkeys(text for _, _, text in cues)
+    audio_by_text = dict(zip(texts, await asyncio.gather(
+        *(prepare(index, text) for index, text in enumerate(texts))
+    )))
     with wave.open(str(voice_path), 'wb') as output:
         output.setparams((1, 2, SAMPLE_RATE, 0, 'NONE', 'not compressed'))
         for index, (start, end, text) in enumerate(cues):
@@ -177,24 +205,20 @@ async def narration(cues, temp, ffmpeg, stop, cache, connection):
             if available < SAMPLE_RATE // 4:
                 continue
             try:
-                if text in cache:
-                    clip.write_bytes(cache[text])
-                    cache.move_to_end(text)
-                else:
-                    speaker = await synthesize(text, clip, connection)
-                    if speaker == 'NamMinh':
-                        cache[text] = clip.read_bytes()
-                        if len(cache) > 48:
-                            cache.popitem(last=False)
-                    else:
-                        fallback_lines += 1
+                prepared = audio_by_text[text]
+                if not prepared:
+                    missing_lines += 1
+                    continue
+                audio, speaker = prepared
+                clip.write_bytes(audio)
                 pcm = decode_speech(ffmpeg, clip)
+                if len(pcm) > available * 2:
+                    tempo = min(2, len(pcm) / (available * 2))
+                    pcm = decode_speech(ffmpeg, clip, tempo)
             except (OSError, RuntimeError, subprocess.SubprocessError):
                 missing_lines += 1
                 continue
-            if len(pcm) > available * 2:
-                tempo = min(2, len(pcm) / (available * 2))
-                pcm = decode_speech(ffmpeg, clip, tempo)
+            fallback_lines += speaker != 'NamMinh'
             silence(output, start_frame - cursor)
             pcm = pcm[:available * 2]
             output.writeframesraw(pcm)

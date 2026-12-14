@@ -1,1 +1,10 @@
-{"framework":null,"outputDirectory":"public","buildCommand":""}
+{
+  "framework": null,
+  "outputDirectory": "public",
+  "buildCommand": "",
+  "functions": {
+    "api/speech.py": {
+      "maxDuration": 20
+    }
+  }
+}

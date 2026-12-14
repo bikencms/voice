@@ -1,5 +1,10 @@
 {
   "framework": null,
   "buildCommand": "node build-vercel.cjs",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "functions": {
+    "api/speech.py": {
+      "maxDuration": 20
+    }
+  }
 }
