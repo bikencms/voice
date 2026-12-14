@@ -15,7 +15,7 @@
 <p>Để xem bản đã trộn giọng Nam Minh, bật CineVoice trên máy Mac và kết nối thiết bị xem vào cùng Wi-Fi.</p>
 <form id="lan-form">
 <div><label for="lan-address">Địa chỉ IP của máy Mac</label>
-<input id="lan-address" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+<input id="lan-address" type="text" value="192.9.62.107" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
 <button type="submit">Mở player nội bộ</button>
 </form>
 <p id="lan-error" role="alert"></p>
@@ -195,7 +195,7 @@ function showLanAccess(){
  const address=q('#lan-address');
  let saved='';
  try{saved=localStorage.getItem('cinevoice-mac-ip')||''}catch{}
- address.value=new URLSearchParams(location.hash.slice(1)).get('mac')||saved;
+ address.value=new URLSearchParams(location.hash.slice(1)).get('mac')||saved||address.defaultValue;
  q('#lan-form').onsubmit=event=>{
   event.preventDefault();
   try{
