@@ -28,19 +28,6 @@ def episode_lock(cache):
         yield
 
 
-def retry_capture(ffmpeg, source, index, path, stop):
-    for delay in (2, 5, None):
-        if stop.is_set():
-            return 0, None
-        try:
-            return capture(ffmpeg, source, index * SEGMENT_SECONDS, path)
-        except subprocess.SubprocessError:
-            path.unlink(missing_ok=True)
-            if delay is None:
-                raise
-            stop.wait(delay)
-
-
 def prepare_episode(episode, source, ffmpeg, tesseract, stop, max_segments=None):
     cache = AudioCache(episode, source)
     duration = cache.metadata()
@@ -60,7 +47,7 @@ def prepare_episode(episode, source, ffmpeg, tesseract, stop, max_segments=None)
                 break
             source_file = root / f'{index}.mp4'
             if pending is None:
-                pending = reader.submit(retry_capture, ffmpeg, source, index, source_file, stop)
+                pending = reader.submit(capture, ffmpeg, source, index * SEGMENT_SECONDS, source_file, stop)
             length, total = pending.result()
             pending = None
             if total and duration is None:
@@ -78,13 +65,15 @@ def prepare_episode(episode, source, ffmpeg, tesseract, stop, max_segments=None)
                 while cache.part(next_index).is_file() and duration and next_index * SEGMENT_SECONDS < duration:
                     next_index += 1
                 if not duration or next_index * SEGMENT_SECONDS < duration - .15:
-                    pending = reader.submit(retry_capture, ffmpeg, source, next_index,
+                    pending = reader.submit(capture, ffmpeg, source, next_index * SEGMENT_SECONDS,
                                             root / f'{next_index}.mp4', stop)
             cues = read_captions(source_file, ffmpeg, tesseract, stop)
             if cues:
                 cues = align_dialogue(source_file, cues, ffmpeg, length)
-            voice = None
-            while cues and not stop.is_set():
+            voice, missing = None, 0
+            for _ in range(3):
+                if not cues or stop.is_set():
+                    break
                 voice, missing = asyncio.run(narration(
                     cues, root, ffmpeg, stop, speech_cache, speech_connection,
                 ))
@@ -95,6 +84,14 @@ def prepare_episode(episode, source, ffmpeg, tesseract, stop, max_segments=None)
                 stop.wait(2)
             if stop.is_set():
                 break
+            if missing:
+                print(f'Tập {episode}, {index * SEGMENT_SECONDS}s: sẽ thử lại sau; giữ nguyên giọng Nam Minh',
+                      flush=True)
+                source_file.unlink(missing_ok=True)
+                if last:
+                    break
+                index = next_index
+                continue
             incomplete = cache.part(index).with_suffix('.partial.m4a')
             incomplete.unlink(missing_ok=True)
             try:
@@ -125,12 +122,29 @@ def main():
     stop = Event()
     failed = []
     try:
-        for episode in args.episode or sources:
+        selected = args.episode or list(sources)
+        for episode in selected:
             try:
                 prepare_episode(episode, sources[episode], ffmpeg, tesseract, stop, args.max_segments)
             except (KeyError, OSError, RuntimeError, subprocess.SubprocessError) as error:
                 print(f'Tập {episode} chưa hoàn tất: {error}', flush=True)
                 failed.append(episode)
+        if args.max_segments is None:
+            while not stop.wait(15):
+                remaining = []
+                for episode in selected:
+                    if episode not in sources:
+                        continue
+                    seconds, duration = AudioCache(episode, sources[episode]).coverage()
+                    if not duration or seconds < duration - .15:
+                        remaining.append(episode)
+                if not remaining:
+                    break
+                for episode in remaining:
+                    try:
+                        prepare_episode(episode, sources[episode], ffmpeg, tesseract, stop)
+                    except (OSError,RuntimeError,subprocess.SubprocessError) as error:
+                        print(f'Tập {episode} chưa hoàn tất: {error}', flush=True)
     except KeyboardInterrupt:
         stop.set()
         return 130

@@ -43,17 +43,64 @@ def hosted_speech(text):
         return audio
 
 
-async def synthesize(text, target, connection):
+async def speech_phrase(text, connection):
     import edge_tts
 
     if monotonic() >= connection.get('retry_at', 0):
         try:
             speech = edge_tts.Communicate(text, VOICE)
-            await asyncio.wait_for(speech.save(str(target)), 4)
-            return
+            async def read_audio():
+                return b''.join([part['data'] async for part in speech.stream()
+                                 if part['type'] == 'audio'])
+            audio = await asyncio.wait_for(read_audio(), 4)
+            if audio:
+                return audio
         except Exception:
             connection['retry_at'] = monotonic() + 60
-    target.write_bytes(await asyncio.to_thread(hosted_speech, text))
+    return await asyncio.to_thread(hosted_speech, text)
+
+
+def speech_phrases(text):
+    if len(text) <= 48:
+        return [text]
+    phrases = []
+    words = []
+    length = 0
+    for word in text.split():
+        if words and length + len(word) + 1 > 44:
+            phrases.append(' '.join(words))
+            words, length = [], 0
+        words.append(word)
+        length += len(word) + 1
+    if words:
+        phrases.append(' '.join(words))
+    return phrases
+
+
+async def synthesize(text, target, connection):
+    # Both providers emit the same raw MP3 format for Nam Minh.
+    cache = connection.setdefault('phrases', {})
+
+    async def synthesize_piece(phrase, depth=0):
+        if phrase in cache:
+            return cache[phrase]
+        try:
+            audio = await speech_phrase(phrase, connection)
+        except (OSError, RuntimeError):
+            words = phrase.split()
+            if depth >= 2 or len(words) < 2:
+                raise
+            middle = len(words) // 2
+            first = await synthesize_piece(' '.join(words[:middle]), depth + 1)
+            second = await synthesize_piece(' '.join(words[middle:]), depth + 1)
+            audio = first + second
+        cache[phrase] = audio
+        if len(cache) > 96:
+            cache.pop(next(iter(cache)))
+        return audio
+
+    pieces = [await synthesize_piece(phrase) for phrase in speech_phrases(text)]
+    target.write_bytes(b''.join(pieces))
 
 
 def decode_speech(ffmpeg, clip, tempo=1):

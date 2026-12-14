@@ -38,9 +38,12 @@ class Player(BaseHTTPRequestHandler):
             self.send_header('Accept-Ranges','bytes')
         if content_range:
             self.send_header('Content-Range',content_range)
-        self.end_headers()
-        if self.command!='HEAD':
-            self.wfile.write(data)
+        try:
+            self.end_headers()
+            if self.command!='HEAD':
+                self.wfile.write(data)
+        except (BrokenPipeError,ConnectionResetError):
+            return
 
     def json_reply(self,status,data):
         self.reply(status,'application/json',json.dumps(data).encode())

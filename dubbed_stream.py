@@ -47,16 +47,31 @@ def prerequisites():
     return executable, tesseract
 
 
-def capture(ffmpeg, url, seek, destination):
-    result = subprocess.run([
+def capture(ffmpeg, url, seek, destination, stop=None):
+    command = [
         ffmpeg, '-hide_banner', '-loglevel', 'info', '-nostats', '-nostdin', '-rw_timeout', '15000000',
+        '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1',
+        '-reconnect_on_http_error', '429,5xx', '-reconnect_delay_max', '2',
         '-ss', str(seek), '-i', url, '-t', str(SEGMENT_SECONDS),
         '-map', '0:v:0', '-map', '0:a:0', '-vf', 'scale=-2:480',
         '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
         '-crf', '22',
         '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '64k',
         '-progress', 'pipe:1', str(destination),
-    ], capture_output=True, text=True, check=True, timeout=45)
+    ]
+    stop = stop or Event()
+    for delay in (2, 4, None):
+        if stop.is_set():
+            return 0, None
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=35)
+            break
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            destination.unlink(missing_ok=True)
+            if delay is None:
+                reason = (error.stderr or '').splitlines()[-4:] if isinstance(error.stderr, str) else []
+                raise RuntimeError('Nguồn HLS không phản hồi sau khi thử lại. ' + ' '.join(reason)) from error
+            stop.wait(delay)
     times = re.findall(r'^out_time_us=(\d+)$', result.stdout, re.MULTILINE)
     match = re.search(r'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)', result.stderr)
     total = sum(float(value) * scale for value, scale in zip(match.groups(), (3600, 60, 1))) if match else None
@@ -104,7 +119,7 @@ class DubSession:
                 speech_connection = {}
                 try:
                     source = root / 'source-0.mp4'
-                    pending = ingest.submit(capture, self.ffmpeg, self.url, self.start, source)
+                    pending = ingest.submit(capture, self.ffmpeg, self.url, self.start, source, self.stop)
                     while not self.stop.is_set():
                         duration, total = pending.result()
                         with self.lock:
@@ -116,7 +131,7 @@ class DubSession:
                         last = duration < SEGMENT_SECONDS - .15 or (total and next_position >= total - .1)
                         if not last:
                             next_source = root / f'source-{number + 1}.mp4'
-                            pending = ingest.submit(capture, self.ffmpeg, self.url, next_position, next_source)
+                            pending = ingest.submit(capture, self.ffmpeg, self.url, next_position, next_source, self.stop)
                         position = self.start + number * SEGMENT_SECONDS
                         cached = self.audio_cache.slices(position, duration)
                         cues = [] if cached else read_captions(source, self.ffmpeg, self.tesseract, self.stop)
@@ -190,6 +205,7 @@ class DubSession:
                     'waitingForVoice': self.waiting_for_voice,
                     'spokenSegments': self.spoken_segments,
                     'cachedSegments': self.cached_segments,
+                    'latestSequence': self.parts[-1][0] if self.parts else -1,
                     'duration': self.duration, 'start': self.start,
                     'windowStart': self.start + (self.parts[0][0] if self.parts else 0) * SEGMENT_SECONDS,
                     'segmentSeconds': SEGMENT_SECONDS,

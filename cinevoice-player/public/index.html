@@ -67,6 +67,7 @@ v.onerror=()=>fail(v.error?.message||'Lỗi video');
 const dubButton=q('#dub-stop'),dubStatus=q('#dub-status'),dubURL=q('#dub-url');
 const dubPosition=q('#dub-position'),dubTime=q('#dub-time');
 let dubToken=null,dubTimer,dubBusy=false,dubFailed=false,dubOffset=0,dubState,dubScrubbing=false;
+let retryAfterSequence=null;
 async function dubRequest(route,data){
  const options=data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)};
  const response=await fetch('/dub/'+route,options);
@@ -118,6 +119,11 @@ async function pollDub(token){
     });
     engine.on(Hls.Events.ERROR,(_,error)=>{
      if(!error.fatal||hls!==engine)return;
+     if(error.type===Hls.ErrorTypes.NETWORK_ERROR&&dubState?.waitingForVoice){
+      retryAfterSequence=dubState.latestSequence;
+      msg('Đang đệm đoạn kế tiếp…');
+      return;
+     }
      if(!recovered&&error.type===Hls.ErrorTypes.NETWORK_ERROR){
       recovered=true;msg('Đang kết nối lại luồng video…');engine.startLoad();return;
      }
@@ -131,6 +137,12 @@ async function pollDub(token){
     dubOffset=state.windowStart;
     v.src=stream;
    }
+   startPlayback();
+  }
+  if(retryAfterSequence!==null&&hls&&state.latestSequence>retryAfterSequence){
+   retryAfterSequence=null;
+   q('#error').textContent='';
+   hls.startLoad(v.currentTime);
    startPlayback();
   }
   dubFailed=Boolean(state.error);
@@ -154,6 +166,7 @@ function attachDub(session){
  dubState=null;dubOffset=session.start||0;dubScrubbing=false;
  dubPosition.value=dubOffset;showDubTime();
  dubToken=session.session;dubFailed=false;dubUI(true);
+ retryAfterSequence=null;
  msg('Đang kết nối…');dubStatus.textContent='Đang tạo bộ đệm thuyết minh Nam Minh…';
 }
 async function changeDub(target,position=0){
