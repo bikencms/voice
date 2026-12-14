@@ -1,11 +1,67 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import csv,json,webbrowser,sys
+import argparse,csv,json,re,webbrowser
+from ipaddress import ip_address
+from threading import Lock
+from urllib.parse import urlsplit
+
+from dub_audio import episode_sources
+from dubbed_stream import DubSession, prerequisites
+
 root=Path(__file__).resolve().parent
 class Player(BaseHTTPRequestHandler):
+    active=None
+    session_lock=Lock()
+
+    def reply(self,status,mime,data):
+        self.send_response(status)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(data)))
+        self.send_header('Cache-Control','no-store')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def json_reply(self,status,data):
+        self.reply(status,'application/json',json.dumps(data).encode())
+
+    def dub_request(self,route):
+        with self.session_lock:
+            active=Player.active
+            if route=='/dub/start':
+                if active and not active.finished.is_set():
+                    return self.json_reply(409,{'error':'Đã có phiên phát. Dừng phiên đó trước khi mở tập khác.'})
+                try:
+                    length=int(self.headers.get('Content-Length','0'))
+                    if not 0<length<=256:
+                        raise ValueError()
+                    episode=int(json.loads(self.rfile.read(length))['episode'])
+                    source=dict(episode_sources(root/'video.csv')).get(episode)
+                    if not source:
+                        return self.json_reply(404,{'error':'Không tìm thấy tập.'})
+                    Player.active=DubSession(source,*prerequisites())
+                except (ValueError,TypeError,KeyError):
+                    return self.json_reply(400,{'error':'Số tập không hợp lệ.'})
+                except (OSError,RuntimeError) as error:
+                    return self.json_reply(503,{'error':str(error)})
+                return self.json_reply(202,{'session':Player.active.token})
+            if active and route==f'/dub/{active.token}/stop':
+                active.stop.set()
+                return self.json_reply(200,{'stopped':True})
+            return self.send_error(404)
+
     def do_POST(self):
-        if self.path!='/speech' or self.headers.get('Origin')!='http://127.0.0.1:8765' or self.headers.get('Content-Type')!='application/json':
+        host=self.headers.get('Host','')
+        try:
+            hostname=urlsplit('//'+host).hostname
+            valid_host=hostname=='localhost' or bool(ip_address(hostname))
+        except ValueError:
+            valid_host=False
+        if not valid_host or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':
             return self.send_error(403)
+        if self.path.startswith('/dub/'):
+            return self.dub_request(self.path)
+        if self.path!='/speech':
+            return self.send_error(404)
         try:
             import asyncio,edge_tts
             n=int(self.headers['Content-Length'])
@@ -24,28 +80,51 @@ class Player(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
     def do_GET(self):
+        route=urlsplit(self.path).path
+        if route=='/dub/episodes':
+            try:
+                return self.json_reply(200,[number for number,_ in episode_sources(root/'video.csv')])
+            except (OSError,ValueError,KeyError):
+                return self.json_reply(500,{'error':'Không đọc được video.csv.'})
+        match=re.fullmatch(r'/dub/([\w-]+)/(index\.m3u8|status|\d+\.ts)',route)
+        if match:
+            active=Player.active
+            if not active or match[1]!=active.token:
+                return self.send_error(404)
+            return self.reply(*active.response(match[2]))
         try:
-            if self.path=='/episodes':
+            if route=='/episodes':
                 with (root/'video.csv').open(encoding='utf-8-sig',newline='') as f:
                     data=json.dumps(list(csv.DictReader(f))).encode()
                 mime='application/json'
-            elif self.path in ('/','/hls.min.js','/voice.js','/tesseract.min.js'):
-                data=(root/'player'/('index.html' if self.path=='/' else self.path[1:])).read_bytes()
-                mime='text/html; charset=utf-8' if self.path=='/' else 'application/javascript'
+            elif route in ('/','/dub','/hls.min.js','/voice.js','/tesseract.min.js'):
+                file={'/':'index.html','/dub':'dub.html'}.get(route,route[1:])
+                data=(root/'player'/file).read_bytes()
+                mime='text/html; charset=utf-8' if file.endswith('.html') else 'application/javascript'
             else:
                 return self.send_error(404)
         except (OSError,ValueError,csv.Error):
             return self.send_error(500)
-        self.send_response(200)
-        self.send_header('Content-Type',mime)
-        self.send_header('Content-Length',str(len(data)))
-        self.send_header('Cache-Control','no-store')
-        self.end_headers()
-        self.wfile.write(data)
+        self.reply(200,mime,data)
 if __name__=='__main__':
-    server=ThreadingHTTPServer(('127.0.0.1',8765),Player)
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--quiet',action='store_true')
+    parser.add_argument('--lan',action='store_true',help='Cho phép TV cùng mạng truy cập máy chủ.')
+    args=parser.parse_args()
+    server=ThreadingHTTPServer(('0.0.0.0' if args.lan else '127.0.0.1',8765),Player)
     url='http://127.0.0.1:8765/'
     print(url,flush=True)
-    if '--quiet' not in sys.argv: webbrowser.open(url)
-    server.serve_forever()
+    if args.lan:
+        print('Trên TV mở http://<IP-của-máy-này>:8765/dub',flush=True)
+    if not args.quiet:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if Player.active:
+            Player.active.stop.set()
+            Player.active.finished.wait(120)
+        server.server_close()
 

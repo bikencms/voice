@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CineVoice · Thuyết minh theo yêu cầu</title>
+<style>
+body{font:16px system-ui,sans-serif;background:#0b1015;color:#f4f8fa;margin:0}
+main{max-width:960px;margin:36px auto;padding:0 20px}
+a{color:#63edc3}
+form,section{margin:16px 0}
+select,button,input{font:inherit;padding:10px;background:#1c252e;color:inherit;border:1px solid #657680;border-radius:5px}
+button:disabled{opacity:.45}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+#stream-url{width:min(38rem,90%);margin:8px 0}
+</style>
+<main>
+<a href="/">CineVoice</a>
+<h1>Thuyết minh giọng Nam Minh</h1>
+<form>
+<label for="episode">Tập</label> <select id="episode" required></select>
+<button id="start" disabled>Mở tập</button>
+<button id="stop" type="button" disabled>Dừng phiên</button>
+</form>
+<p id="status" role="status">Đang đọc danh sách tập…</p>
+<video controls playsinline></video>
+<section id="external" hidden>
+<label for="stream-url">Đường dẫn HLS cho VLC hoặc Android Box</label><br>
+<input id="stream-url" readonly> <button id="copy" type="button">Sao chép</button>
+</section>
+</main>
+<script src="/hls.min.js"></script>
+<script>
+const get=id=>document.getElementById(id);
+const episode=get('episode'),start=get('start'),stop=get('stop'),status=get('status');
+const video=document.querySelector('video'),external=get('external'),url=get('stream-url');
+let token=null,hls,timer=null;
+async function request(path,data){
+ const options=data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)};
+ const response=await fetch(path,options);
+ const json=await response.json();
+ if(!response.ok)throw Error(json.error||'Không kết nối được phiên.');
+ return json;
+}
+function release(){
+ clearTimeout(timer);timer=null;
+ if(hls){hls.destroy();hls=null}
+ video.pause();video.removeAttribute('src');video.load();
+ token=null;external.hidden=true;start.disabled=false;stop.disabled=true;
+}
+function playStream(){
+ const path='/dub/'+token+'/index.m3u8';
+ url.value=new URL(path,location.href).href;
+ external.hidden=false;
+ if(window.Hls&&Hls.isSupported()){
+  hls=new Hls({liveSyncDurationCount:2,liveMaxLatencyDurationCount:5,startPosition:0});
+  hls.on(Hls.Events.ERROR,(_,error)=>{
+   if(error.fatal)status.textContent='Luồng gián đoạn. Hãy thử mở đường dẫn bằng VLC hoặc dừng và mở lại tập.';
+  });
+  hls.loadSource(path);hls.attachMedia(video);
+ }else video.src=path;
+ video.play().catch(()=>{});
+}
+async function check(current){
+ try{
+  const state=await request('/dub/'+current+'/status');
+  if(current!==token)return;
+  if(state.ready&&external.hidden)playStream();
+  status.textContent=state.error||(state.ready
+   ? (state.ended?'Đã xử lý đến cuối tập.':'Đang phát luồng đã trộn giọng. Nếu video chưa chạy, nhấn nút phát.')
+   : 'Đang xử lý các đoạn đầu. Luồng sẽ mở khi có đủ dữ liệu…');
+  if(!state.ended&&!state.error)timer=setTimeout(()=>check(current),1500);
+ }catch(error){
+  if(current===token){release();status.textContent=error.message}
+ }
+}
+document.querySelector('form').onsubmit=async event=>{
+ event.preventDefault();start.disabled=true;
+ try{
+  const session=await request('/dub/start',{episode:Number(episode.value)});
+  token=session.session;stop.disabled=false;check(token);
+ }catch(error){start.disabled=false;status.textContent=error.message}
+};
+stop.onclick=async()=>{
+ if(!token)return;
+ stop.disabled=true;
+ try{
+  await request('/dub/'+token+'/stop',{});
+  release();status.textContent='Đã dừng. Máy chủ đang dọn các đoạn tạm.';
+ }catch(error){stop.disabled=false;status.textContent=error.message}
+};
+get('copy').onclick=async()=>{
+ url.focus();url.select();
+ try{
+  if(navigator.clipboard)await navigator.clipboard.writeText(url.value);
+  else if(!document.execCommand('copy'))throw Error();
+  get('copy').textContent='Đã sao chép';
+ }catch{get('copy').textContent='Sao chép URL đã chọn'}
+};
+request('/dub/episodes').then(numbers=>{
+ for(const number of numbers)episode.add(new Option('Tập '+number,number));
+ start.disabled=!numbers.length;
+ status.textContent=numbers.length?'Chọn tập để tạo luồng phát tạm.':'CSV chưa có video.';
+}).catch(error=>{status.textContent=error.message});
+</script>
+</html>

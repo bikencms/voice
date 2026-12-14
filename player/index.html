@@ -4,7 +4,7 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 18% 0%,#182b30,transparent 55%),#0b1015;color:#f4f8fa;font:15px Arial,sans-serif;min-height:100vh}main{width:min(1300px,93%);margin:auto}header,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:82px;border-bottom:1px solid #ffffff18}strong{font-size:23px;letter-spacing:-1px}i{color:#63edc3;font-style:normal}button,select{border:1px solid #ffffff20;background:#1c252e;color:inherit;border-radius:10px;padding:12px;font:inherit;cursor:pointer}button:hover{border-color:#63edc3}.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;margin-top:32px}video{width:100%;aspect-ratio:16/9;background:#000;border-radius:16px;display:block}aside{background:#121a22;padding:22px;border-radius:16px;border:1px solid #ffffff12;align-self:start}h2{font-size:19px;margin:0}#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:24px}#grid button{padding:15px 0}.active,#next{background:#63edc3;color:#09271e;font-weight:bold}footer{margin:22px 0;flex-wrap:wrap}h1{margin:6px 0;font-size:30px}small,#status{color:#a8b8c5;font-size:14px}button:disabled{opacity:.4}#error{color:#ffb6a9}select{max-width:50vw}@media(max-width:850px){.layout{grid-template-columns:1fr;margin:16px 0}header{height:68px}aside{padding:16px}}
 #screen:fullscreen video{width:100%;height:100%;object-fit:contain;border-radius:0}
 </style>
-<main><header><strong><i>▶</i> CineVoice</strong><button onclick="location.reload()">↻ Đọc lại CSV</button></header>
+<main><header><strong><i>▶</i> CineVoice</strong><a id="dub-link" href="/dub" hidden style="color:#63edc3">Thuyết minh theo yêu cầu</a><button onclick="location.reload()">↻ Đọc lại CSV</button></header>
 <div class="layout"><section><div id="screen" style="background:#000;border-radius:16px"><video controls playsinline preload="auto"></video></div>
 <footer><div><small id="label"></small><h1></h1></div><div><button id="prev">‹ Trước</button> <button id="next">Tập tiếp ›</button></div></footer>
 <div class="bar"><span id="status">Đang đọc video.csv…</span><button id="fullscreen" hidden>Toàn màn hình trong trang</button><select aria-label="Nguồn phát"></select></div><p id="error" role="alert"></p><details open style="background:#131f29;padding:16px;border-radius:14px">
@@ -65,6 +65,7 @@ v.onerror=()=>{
  fail(v.error?.message||'Lỗi video');
 };
 const localFile=location.protocol==='file:';
+if(location.protocol==='http:')q('#dub-link').hidden=false;
 function parseCSV(text){
  const rows=[];let row=[],field='',quoted=false;
  for(let i=0;i<text.length;i++){

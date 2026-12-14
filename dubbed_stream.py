@@ -1,0 +1,166 @@
+"""Serve a rolling HLS playlist with Nam Minh mixed into the original audio."""
+import asyncio
+from collections import deque
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+from threading import Event, Lock, Thread
+from time import monotonic
+
+from dub_audio import narration, recognize, render
+
+SEGMENT_SECONDS = 16
+WINDOW_SIZE = 6
+IDLE_SECONDS = 90
+
+
+def ffmpeg_path():
+    executable = shutil.which('ffmpeg')
+    if executable:
+        return executable
+    try:
+        from imageio_ffmpeg import get_ffmpeg_exe
+        return get_ffmpeg_exe()
+    except (ImportError, RuntimeError):
+        return None
+
+
+def prerequisites():
+    executable = ffmpeg_path()
+    if not executable:
+        raise RuntimeError('Máy chủ chưa có FFmpeg.')
+    tesseract = shutil.which('tesseract')
+    if not tesseract:
+        raise RuntimeError('Máy chủ chưa có Tesseract.')
+    langs = subprocess.check_output([tesseract, '--list-langs'], text=True, timeout=5)
+    if 'vie' not in langs.splitlines():
+        raise RuntimeError('Tesseract chưa có dữ liệu ngôn ngữ vie.')
+    try:
+        import edge_tts  # noqa: F401
+    except ImportError:
+        raise RuntimeError('Máy chủ chưa có thư viện edge-tts.') from None
+    return executable, tesseract
+
+
+def capture(ffmpeg, url, seek, destination):
+    result = subprocess.run([
+        ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-rw_timeout', '15000000',
+        '-ss', str(seek), '-i', url, '-t', str(SEGMENT_SECONDS),
+        '-map', '0:v:0', '-map', '0:a:0', '-vf', 'scale=-2:480',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
+        '-b:v', '350k', '-maxrate', '385k', '-bufsize', '770k',
+        '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '64k',
+        '-progress', 'pipe:1', str(destination),
+    ], capture_output=True, text=True, check=True, timeout=90)
+    times = re.findall(r'^out_time_us=(\d+)$', result.stdout, re.MULTILINE)
+    return min(SEGMENT_SECONDS, int(times[-1]) / 1_000_000) if times else 0
+
+
+class DubSession:
+    def __init__(self, url, ffmpeg, tesseract):
+        self.token = secrets.token_urlsafe(20)
+        self.url = url
+        self.ffmpeg = ffmpeg
+        self.tesseract = tesseract
+        self.stop = Event()
+        self.finished = Event()
+        self.lock = Lock()
+        self.parts = deque()
+        self.last_request = monotonic()
+        self.ready = False
+        self.ended = False
+        self.error = None
+        Thread(target=self.run, daemon=True).start()
+        Thread(target=self.expire, daemon=True).start()
+
+    def expire(self):
+        while not self.stop.wait(2):
+            with self.lock:
+                idle = monotonic() - self.last_request
+            if idle >= IDLE_SECONDS:
+                self.stop.set()
+
+    def run(self):
+        try:
+            with TemporaryDirectory(prefix='cinevoice-hls-') as directory:
+                root = Path(directory)
+                first_part_time = None
+                number = 0
+                try:
+                    while not self.stop.is_set():
+                        source = root / 'source.mp4'
+                        duration = capture(self.ffmpeg, self.url, number * SEGMENT_SECONDS, source)
+                        if duration < .2 or self.stop.is_set():
+                            break
+                        cues = recognize(source, self.ffmpeg, self.tesseract, self.stop)
+                        voice = asyncio.run(narration(cues, root, self.ffmpeg, self.stop)) if cues else None
+                        if self.stop.is_set():
+                            break
+                        segment = root / f'{number}.ts'
+                        render(self.ffmpeg, source, voice, segment, duration)
+                        source.unlink(missing_ok=True)
+                        (root / 'line.mp3').unlink(missing_ok=True)
+                        (root / 'narration.wav').unlink(missing_ok=True)
+                        # Prepare two segments immediately, then pace the rolling window.
+                        if first_part_time is not None:
+                            delay = first_part_time + (number - 1) * SEGMENT_SECONDS - monotonic()
+                            if self.stop.wait(max(0, delay)):
+                                break
+                        with self.lock:
+                            self.parts.append((number, duration, segment))
+                            self.ready = len(self.parts) >= 2
+                            if len(self.parts) > WINDOW_SIZE:
+                                self.parts.popleft()[2].unlink(missing_ok=True)
+                        if first_part_time is None:
+                            first_part_time = monotonic()
+                        number += 1
+                        if duration < SEGMENT_SECONDS - .15:
+                            break
+                except Exception as error:
+                    print(f'Lỗi phiên HLS {self.token[:6]}: {error}', flush=True)
+                    with self.lock:
+                        self.error = 'Không xử lý được đoạn tiếp theo. Kiểm tra log trên máy chủ.'
+                with self.lock:
+                    self.ended = True
+                    self.ready = bool(self.parts)
+                    if not self.ready and not self.error and not self.stop.is_set():
+                        self.error = 'Nguồn video không trả về đoạn phát được.'
+                self.stop.wait()
+                with self.lock:
+                    self.parts.clear()
+        finally:
+            self.finished.set()
+
+    def response(self, resource):
+        with self.lock:
+            if self.stop.is_set():
+                return 410, 'text/plain', b'Session closed'
+            self.last_request = monotonic()
+            if resource == 'status':
+                import json
+                return 200, 'application/json', json.dumps({
+                    'ready': self.ready, 'ended': self.ended, 'error': self.error,
+                }).encode()
+            if resource == 'index.m3u8':
+                if not self.ready:
+                    return 503, 'text/plain', b'Preparing stream'
+                sequence = self.parts[0][0]
+                lines = ['#EXTM3U', '#EXT-X-VERSION:3',
+                         f'#EXT-X-TARGETDURATION:{SEGMENT_SECONDS}',
+                         f'#EXT-X-MEDIA-SEQUENCE:{sequence}',
+                         f'#EXT-X-DISCONTINUITY-SEQUENCE:{sequence}',
+                         '#EXT-X-INDEPENDENT-SEGMENTS']
+                for number, duration, _ in self.parts:
+                    if number > sequence:
+                        lines.append('#EXT-X-DISCONTINUITY')
+                    lines += [f'#EXTINF:{duration:.3f},', f'{number}.ts']
+                if self.ended:
+                    lines.append('#EXT-X-ENDLIST')
+                return 200, 'application/vnd.apple.mpegurl', ('\n'.join(lines) + '\n').encode()
+            for number, _, path in self.parts:
+                if resource == f'{number}.ts':
+                    return 200, 'video/mp2t', path.read_bytes()
+            return 404, 'text/plain', b'Segment expired'
