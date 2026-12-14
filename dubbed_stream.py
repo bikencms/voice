@@ -60,8 +60,9 @@ def capture(ffmpeg, url, seek, destination):
 
 
 class DubSession:
-    def __init__(self, url, ffmpeg, tesseract):
+    def __init__(self, episode, url, ffmpeg, tesseract):
         self.token = secrets.token_urlsafe(20)
+        self.episode = episode
         self.url = url
         self.ffmpeg = ffmpeg
         self.tesseract = tesseract

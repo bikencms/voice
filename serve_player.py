@@ -24,26 +24,40 @@ class Player(BaseHTTPRequestHandler):
     def json_reply(self,status,data):
         self.reply(status,'application/json',json.dumps(data).encode())
 
+    @staticmethod
+    def session_state():
+        active=Player.active
+        if not active or active.finished.is_set():
+            return {'session':None,'stopping':False}
+        if active.stop.is_set():
+            return {'session':None,'stopping':True}
+        return {'session':active.token,'episode':active.episode,'stopping':False}
+
     def dub_request(self,route):
         with self.session_lock:
             active=Player.active
             if route=='/dub/start':
-                if active and not active.finished.is_set():
-                    return self.json_reply(409,{'error':'Đã có phiên phát. Dừng phiên đó trước khi mở tập khác.'})
                 try:
                     length=int(self.headers.get('Content-Length','0'))
                     if not 0<length<=256:
                         raise ValueError()
                     episode=int(json.loads(self.rfile.read(length))['episode'])
+                    state=self.session_state()
+                    if state['stopping']:
+                        return self.json_reply(409,{'error':'Máy chủ đang dọn phiên vừa dừng.'})
+                    if state['session']:
+                        if active.episode==episode:
+                            return self.json_reply(200,state)
+                        return self.json_reply(409,{'error':'Đang phát tập khác.'})
                     source=dict(episode_sources(root/'video.csv')).get(episode)
                     if not source:
                         return self.json_reply(404,{'error':'Không tìm thấy tập.'})
-                    Player.active=DubSession(source,*prerequisites())
+                    Player.active=DubSession(episode,source,*prerequisites())
                 except (ValueError,TypeError,KeyError):
                     return self.json_reply(400,{'error':'Số tập không hợp lệ.'})
                 except (OSError,RuntimeError) as error:
                     return self.json_reply(503,{'error':str(error)})
-                return self.json_reply(202,{'session':Player.active.token})
+                return self.json_reply(202,self.session_state())
             if active and route==f'/dub/{active.token}/stop':
                 active.stop.set()
                 return self.json_reply(200,{'stopped':True})
@@ -81,6 +95,8 @@ class Player(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def do_GET(self):
         route=urlsplit(self.path).path
+        if route=='/dub/current':
+            return self.json_reply(200,self.session_state())
         if route=='/dub/episodes':
             try:
                 return self.json_reply(200,[number for number,_ in episode_sources(root/'video.csv')])

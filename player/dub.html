@@ -38,14 +38,36 @@ async function request(path,data){
  const options=data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)};
  const response=await fetch(path,options);
  const json=await response.json();
- if(!response.ok)throw Error(json.error||'Không kết nối được phiên.');
+ if(!response.ok)throw Object.assign(Error(json.error||'Không kết nối được phiên.'),{status:response.status});
  return json;
 }
 function release(){
  clearTimeout(timer);timer=null;
  if(hls){hls.destroy();hls=null}
  video.pause();video.removeAttribute('src');video.load();
- token=null;external.hidden=true;start.disabled=false;stop.disabled=true;
+ token=null;external.hidden=true;start.disabled=true;stop.disabled=true;
+ episode.disabled=false;get('copy').textContent='Sao chép';
+}
+function attach(session){
+ token=session.session;episode.value=session.episode;
+ start.disabled=true;episode.disabled=true;stop.disabled=false;
+ check(token);
+}
+async function recover(){
+ try{
+  const session=await request('/dub/current');
+  if(session.session){attach(session);return}
+  if(session.stopping){
+   status.textContent='Máy chủ đang dọn các đoạn tạm…';
+   timer=setTimeout(recover,1000);
+   return;
+  }
+  start.disabled=!episode.options.length;
+  status.textContent=episode.options.length?'Chọn tập để tạo luồng phát tạm.':'CSV chưa có video.';
+ }catch(error){
+  start.disabled=!episode.options.length;
+  status.textContent=error.message;
+ }
 }
 function playStream(){
  const path='/dub/'+token+'/index.m3u8';
@@ -70,22 +92,25 @@ async function check(current){
    : 'Đang xử lý các đoạn đầu. Luồng sẽ mở khi có đủ dữ liệu…');
   if(!state.ended&&!state.error)timer=setTimeout(()=>check(current),1500);
  }catch(error){
-  if(current===token){release();status.textContent=error.message}
+  if(current===token){release();recover()}
  }
 }
 document.querySelector('form').onsubmit=async event=>{
  event.preventDefault();start.disabled=true;
  try{
   const session=await request('/dub/start',{episode:Number(episode.value)});
-  token=session.session;stop.disabled=false;check(token);
- }catch(error){start.disabled=false;status.textContent=error.message}
+  attach(session);
+ }catch(error){
+  if(error.status===409){recover();return}
+  start.disabled=false;status.textContent=error.message;
+ }
 };
 stop.onclick=async()=>{
  if(!token)return;
  stop.disabled=true;
  try{
   await request('/dub/'+token+'/stop',{});
-  release();status.textContent='Đã dừng. Máy chủ đang dọn các đoạn tạm.';
+  release();recover();
  }catch(error){stop.disabled=false;status.textContent=error.message}
 };
 get('copy').onclick=async()=>{
@@ -98,8 +123,7 @@ get('copy').onclick=async()=>{
 };
 request('/dub/episodes').then(numbers=>{
  for(const number of numbers)episode.add(new Option('Tập '+number,number));
- start.disabled=!numbers.length;
- status.textContent=numbers.length?'Chọn tập để tạo luồng phát tạm.':'CSV chưa có video.';
+ recover();
 }).catch(error=>{status.textContent=error.message});
 </script>
 </html>
