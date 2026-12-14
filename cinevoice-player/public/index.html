@@ -1,0 +1,87 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CineVoice · Xem phim</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 18% 0%,#182b30,transparent 55%),#0b1015;color:#f4f8fa;font:15px Arial,sans-serif;min-height:100vh}main{width:min(1300px,93%);margin:auto}header,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:82px;border-bottom:1px solid #ffffff18}strong{font-size:23px;letter-spacing:-1px}i{color:#63edc3;font-style:normal}button,select{border:1px solid #ffffff20;background:#1c252e;color:inherit;border-radius:10px;padding:12px;font:inherit;cursor:pointer}button:hover{border-color:#63edc3}.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;margin-top:32px}video{width:100%;aspect-ratio:16/9;background:#000;border-radius:16px;display:block}aside{background:#121a22;padding:22px;border-radius:16px;border:1px solid #ffffff12;align-self:start}h2{font-size:19px;margin:0}#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:24px}#grid button{padding:15px 0}.active,#next{background:#63edc3;color:#09271e;font-weight:bold}footer{margin:22px 0;flex-wrap:wrap}h1{margin:6px 0;font-size:30px}small,#status{color:#a8b8c5;font-size:14px}button:disabled{opacity:.4}#error{color:#ffb6a9}select{max-width:50vw}@media(max-width:850px){.layout{grid-template-columns:1fr;margin:16px 0}header{height:68px}aside{padding:16px}}
+</style>
+<main><header><strong><i>▶</i> CineVoice</strong><button onclick="location.reload()">↻ Đọc lại CSV</button></header>
+<div class="layout"><section><video controls playsinline preload="auto"></video>
+<footer><div><small id="label"></small><h1></h1></div><div><button id="prev">‹ Trước</button> <button id="next">Tập tiếp ›</button></div></footer>
+<div class="bar"><span id="status">Đang đọc video.csv…</span><select aria-label="Nguồn phát"></select></div><p id="error" role="alert"></p><details open style="background:#131f29;padding:16px;border-radius:14px">
+<summary style="cursor:pointer;color:#63edc3;font-weight:bold">Thuyết minh AI</summary>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:center">
+<button id="talk" aria-pressed="false">Bật thuyết minh</button>
+<select id="voice" aria-label="Giọng đọc"></select><button id="sample">Nghe thử</button>
+<label>Tốc độ <input id="speed" type="range" min="0.8" max="1.8" step=".1" value="1.2"><output id="rate"></output></label>
+</div><small id="info"></small><p id="heard" aria-live="polite"></p></details></section>
+<aside><div class="bar"><h2>Danh sách tập</h2><small id="count"></small></div><div id="grid"></div></aside></div></main>
+<script src="./hls.min.js"></script><script>
+const q=s=>document.querySelector(s),v=q('video'),sel=q('select'),msg=t=>q('#status').textContent=t;
+let episodes=[],index=0,hls;
+function fail(t){msg('Không thể phát');q('#error').textContent=t}
+function load(play){
+ hls?.destroy();hls=null;v.pause();v.removeAttribute('src');v.replaceChildren();v.load();
+ q('#error').textContent='';msg('Đang kết nối…');
+ const r=episodes[index][1][sel.selectedIndex];
+ if(/m3u8/i.test(r.Loai+r.Video)&&window.Hls?.isSupported()){
+ hls=new Hls();hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)fail(d.details+' · Kiểm tra nguồn phát hoặc chọn tập khác.')});hls.loadSource(r.Video);hls.attachMedia(v)
+ }else v.src=r.Video;
+ if(play)v.play().catch(e=>{if(e.name==='NotAllowedError')msg('Nhấn ▶ để phát')})
+}
+function choose(i,play=true){
+ index=i;let [num,rows]=episodes[i];q('h1').textContent=rows[0].Phim;q('#label').textContent='TẬP '+num;
+ q('#prev').disabled=!i;q('#next').disabled=i===episodes.length-1;
+ [...q('#grid').children].forEach((b,j)=>b.classList.toggle('active',j===i));
+ sel.replaceChildren(...rows.map(r=>new Option(r.Server+' · '+r.Loai.toUpperCase())));load(play)
+}
+sel.onchange=()=>load(true);q('#prev').onclick=()=>choose(index-1);q('#next').onclick=()=>choose(index+1);
+v.onended=()=>{if(index+1<episodes.length)choose(index+1)};
+v.onloadeddata=()=>msg(v.videoHeight+'p · Sẵn sàng');v.onplaying=()=>msg('Đang phát · '+v.videoHeight+'p');v.onpause=()=>{if(v.readyState>=2)msg('Tạm dừng')};v.onerror=()=>fail(v.error?.message||'Lỗi video');
+const localFile=location.protocol==='file:';
+function parseCSV(text){
+ const rows=[];let row=[],field='',quoted=false;
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(c==='"'){
+   if(quoted&&text[i+1]==='"'){field+='"';i++}else quoted=!quoted;
+  }else if(!quoted&&(c===','||c==='\n'||c==='\r')){
+   row.push(field);field='';
+   if(c!==','){if(row.some(Boolean))rows.push(row);row=[]}
+  }else field+=c
+ }
+ if(quoted)throw Error('CSV thiếu dấu ngoặc kép');
+ row.push(field);if(row.some(Boolean))rows.push(row);
+ const keys=rows.shift()||[];
+ return rows.map(r=>Object.fromEntries(keys.map((k,i)=>[k.trim(),r[i]||''])))
+}
+async function readEpisodes(){
+ if(!localFile){
+  const res=await fetch('/episodes.json');if(!res.ok)throw Error('Không đọc được video.csv');
+  return res.json()
+ }
+ const input=document.createElement('input');input.type='file';input.accept='.csv';
+ const button=q('header button');button.textContent='Chọn video.csv';button.onclick=()=>input.click();
+ input.onchange=async()=>{
+  try{if(input.files.length)render(parseCSV(await input.files[0].text()))}
+  catch(e){fail(e.message)}finally{input.value=''}
+ };
+ await new Promise(resolve=>{
+  const script=document.createElement('script');script.onload=script.onerror=resolve;
+  script.src='./episodes.js';document.head.append(script)
+ });
+ return window.savedEpisodes||[]
+}
+function render(data){
+ let groups=new Map();
+ for(let r of data){
+ if(!/^https?:\/\//i.test(r.Video)||!/^(m3u8|mp4)$/i.test(r.Loai))continue;
+ let n=r.Tap.replace(/-sv-\d+$/,'').replace(/^tap-/,'');if(!groups.has(n))groups.set(n,[]);groups.get(n).push(r)
+ }
+ const items=[...groups].sort((a,b)=>a[0].localeCompare(b[0],'vi',{numeric:true}));
+ if(!items.length)throw Error('CSV chưa có nguồn M3U8 hoặc MP4.');
+ episodes=items;q('#grid').replaceChildren();q('#count').textContent=episodes.length+' tập';
+ episodes.forEach(([n],i)=>{let b=document.createElement('button');b.textContent=n.padStart(2,'0');b.onclick=()=>choose(i);q('#grid').append(b)});choose(0,false)
+}
+readEpisodes().then(render).catch(e=>fail(e.message))
+</script><script src="./tesseract.min.js"></script><script src="./voice.js"></script></html>
+
+
