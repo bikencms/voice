@@ -13,3 +13,6 @@ for (const file of ['hls.min.js', 'voice.js', 'tesseract.min.js', 'LICENSE']) {
   fs.copyFileSync(path.join(source, file), path.join(player, file));
 }
 fs.writeFileSync(path.join(output, 'episodes.json'), episodes);
+// Pre-encoded dubbed episodes (HLS) served at /vod/...
+const vod = path.join(__dirname, 'vod');
+if (fs.existsSync(vod)) fs.cpSync(vod, path.join(output, 'vod'), { recursive: true });
