@@ -4,7 +4,11 @@ import asyncio
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -22,8 +26,11 @@ def episode_lock(cache):
     cache.root.mkdir(parents=True, exist_ok=True)
     with (cache.root / 'preparing.lock').open('a') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except (BlockingIOError, OSError):
             raise RuntimeError('Tập này đang được chuẩn bị bởi tiến trình khác.') from None
         yield
 

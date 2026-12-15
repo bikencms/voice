@@ -10,6 +10,12 @@
 #lan-error{color:#ffb6a9}
 </style>
 <main><header><strong><i>▶</i> CineVoice</strong><button onclick="location.reload()">↻ Đọc lại CSV</button></header>
+<section id="vod" hidden>
+<h1>Tập đã lồng tiếng Việt</h1>
+<p><select id="vod-list" aria-label="Chọn tập đã lồng tiếng"></select></p>
+<div style="background:#000;border-radius:16px"><video id="vod-video" controls playsinline preload="metadata"></video></div>
+<p><small id="vod-note"></small></p>
+</section>
 <section id="lan-access" hidden>
 <h1>Xem qua Wi-Fi</h1>
 <p>Để xem bản đã trộn giọng Nam Minh, bật CineVoice trên máy Mac và kết nối thiết bị xem vào cùng Wi-Fi.</p>
@@ -226,7 +232,22 @@ async function showPreparedEpisodes(){
   });
  }catch{}
 }
+const VOD=[{title:'Dấu Vết · Tập 1 (lồng tiếng Việt, 42 phút đầu)',src:'/vod/tap-1/index.m3u8'}];
+function showVod(){
+ const list=q('#vod-list'),video=q('#vod-video'),note=q('#vod-note');let engine;
+ q('#vod').hidden=false;
+ VOD.forEach((item,i)=>list.append(new Option(item.title,i)));
+ const load=()=>{
+  const src=VOD[Number(list.value)].src;engine?.destroy();engine=null;note.textContent='';
+  if(video.canPlayType('application/vnd.apple.mpegurl')){video.src=src}
+  else if(window.Hls?.isSupported()){engine=new Hls();engine.loadSource(src);engine.attachMedia(video);
+   engine.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)note.textContent='Không tải được video lồng tiếng.'})}
+  else note.textContent='Trình duyệt này không phát được HLS.';
+ };
+ list.onchange=load;load();
+}
 function showLanAccess(){
+ showVod();
  q('#player-layout').style.display='none';
  q('#lan-access').hidden=false;
  const address=q('#lan-address');

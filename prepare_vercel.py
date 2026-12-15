@@ -13,5 +13,7 @@ for name,src,dst in [('index.html','/episodes','/episodes.json'),('voice.js','/s
     text=(base/'player'/name).read_text(encoding='utf-8-sig')
     if "fetch('"+src+"'" not in text: raise ValueError(name)
     (public/name).write_text(text.replace("fetch('"+src+"'","fetch('"+dst+"'"),encoding='utf-8')
+if (base/'vod').is_dir():
+    shutil.copytree(base/'vod',public/'vod',dirs_exist_ok=True)
 (public/'episodes.json').write_text(json.dumps(rows,ensure_ascii=False),encoding='utf-8')
 print(len(rows),'video')
