@@ -4,7 +4,8 @@
   "outputDirectory": "dist",
   "functions": {
     "api/speech.py": {
-      "maxDuration": 20
+      "maxDuration": 20,
+      "excludeFiles": "{vod/**,dist/**,extracted/**,cinevoice-player/**,player/**,.git/**}"
     }
   }
 }
